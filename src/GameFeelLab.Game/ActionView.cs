@@ -1,0 +1,212 @@
+using GameFeelLab.Core;
+using Microsoft.Xna.Framework;
+
+namespace GameFeelLab.Game;
+
+/// <summary>Look settings shared by both rooms.</summary>
+public readonly record struct Look(Palette Colors, Language Language, bool Boxes);
+
+/// <summary>Draws one action world: camera, scenery, hazards and score. Characters are in CharacterArt.cs.</summary>
+public sealed class ActionView
+{
+    private const float FloorMargin = 48f;    // world pixels shown below the floor
+    private const float JumpRoom = 116f;      // shown above the floor: a full jump plus the player
+    private const float PastTheEnd = 900f;    // the last floor is drawn this much longer, to fill the screen
+    private const float CameraLead = 0.38f;   // the player stays this far from the left edge
+
+    private readonly Particles _particles = new();
+    private readonly CharacterArt _art = new();
+    private float _cameraX = float.NaN; // unset until the first drawing says how wide the view is
+    private float _width;
+    private (Vector2 At, string Text, int Age)? _popup;
+
+    /// <summary>Call after each simulation tick.</summary>
+    public void Observe(World world, Palette colors)
+    {
+        if (world.FreezeLeft == 0) { _particles.Step(); _art.Step(world); }
+        MoveCamera(world); // per tick, not per drawing, so slow motion and skipped frames look the same
+        if (_popup is { } popup) _popup = popup.Age > 40 ? null : popup with { Age = popup.Age + 1 };
+
+        foreach (var e in world.Events)
+        {
+            var at = ToXna(e.Position);
+            switch (e.Kind)
+            {
+                case SimEventKind.Hit: _particles.Burst(at, colors.Warning, 7, 2.6f, 2.2f); break;
+                case SimEventKind.Kill: _particles.Burst(at, colors.Grunt, 18, 3.6f, 3f, 34); break;
+                case SimEventKind.Coin: _particles.Burst(at, colors.Coin, 6, 1.6f, 1.7f, 20); break;
+                case SimEventKind.Land when e.Value > 200: _particles.Burst(at, colors.GroundTop, 5, 1.2f, 2f, 16); break;
+                case SimEventKind.Hurt or SimEventKind.Death: _particles.Burst(at - new Vector2(0f, 16f), colors.Scarf, 12, 2.8f, 2.4f); break;
+                case SimEventKind.ComboUp: _popup = (at - new Vector2(0f, 48f), $"x{e.Value}", 0); break;
+                case SimEventKind.Respawn: _particles.Clear(); _cameraX = float.NaN; break;
+            }
+        }
+    }
+
+    public void Draw(Canvas canvas, Area area, World world, Look look)
+    {
+        var c = look.Colors;
+        var top = VisibleTop(world.Level);
+        var zoom = area.H / (top + FloorMargin);
+        var width = area.W / zoom;
+        _width = width;
+        if (float.IsNaN(_cameraX)) _cameraX = CameraTarget(world);
+        var camera = new Vector2(_cameraX, -top);
+
+        canvas.BeginWorld(area, zoom, camera);
+        DrawBackground(canvas, camera, width, top + FloorMargin, c);
+        DrawLevel(canvas, world, look, top);
+        foreach (var enemy in world.Enemies) _art.DrawEnemy(canvas, enemy, c);
+        if (world.State != WorldState.Dead || world.StateTick < 3) _art.DrawPlayer(canvas, world, c);
+        _particles.Draw(canvas);
+        if (_popup is { } popup)
+            canvas.Text(popup.Text, popup.At.X, popup.At.Y - popup.Age * 0.4f, 15f, c.Highlight, heavy: true, align: 0.5f);
+        if (look.Boxes) DrawBoxes(canvas, world, c);
+        canvas.End();
+
+        canvas.Begin();
+        DrawScore(canvas, area, world, look);
+        if (world.State != WorldState.Playing) DrawResult(canvas, area, world, look);
+        canvas.End();
+    }
+
+    /// <summary>Shows only the height this level uses, so the characters are as big as they can be.</summary>
+    private static float VisibleTop(Level level)
+    {
+        var top = JumpRoom;
+        foreach (var solid in level.Solids) top = Math.Max(top, JumpRoom * 0.95f - solid.Box.Y);
+        foreach (var saw in level.Saws) top = Math.Max(top, saw.Travel + saw.Radius + 6f - saw.Centre.Y);
+        return top;
+    }
+
+    private void MoveCamera(World world)
+    {
+        if (!float.IsNaN(_cameraX)) _cameraX += (CameraTarget(world) - _cameraX) * 0.14f;
+    }
+
+    private float CameraTarget(World world)
+    {
+        var last = world.Level.Solids[^1].Box.Right;
+        return Math.Clamp(world.Player.Position.X - _width * CameraLead, 0f, Math.Max(0f, last - _width));
+    }
+
+    private static void DrawBackground(Canvas canvas, Vector2 camera, float width, float height, Palette c)
+    {
+        canvas.Fill(camera.X, camera.Y, width, height, c.Sky);
+        Hills(canvas, camera.X, width, 0.75f, 210f, 118f, c.HillFar);
+        Hills(canvas, camera.X, width, 0.5f, 150f, 74f, c.HillNear);
+    }
+
+    /// <param name="follow">1 stays fixed on the screen, 0 moves with the floor.</param>
+    private static void Hills(Canvas canvas, float cameraX, float width, float follow, float spacing, float height, Color color)
+    {
+        var shift = cameraX * follow;
+        for (var i = (int)MathF.Floor((cameraX - shift) / spacing) - 1; i * spacing + shift < cameraX + width + spacing; i++)
+        {
+            var size = height * (i % 2 == 0 ? 1f : 0.72f);
+            canvas.Oval(i * spacing + shift, 6f, spacing * 1.5f, size * 2f, color);
+        }
+    }
+
+    private static void DrawLevel(Canvas canvas, World world, Look look, float top)
+    {
+        var c = look.Colors;
+        var level = world.Level;
+        foreach (var sign in level.Signs)
+            canvas.Text(Texts.Get(sign.Key, look.Language), sign.X, 24f - top, 11f, c.TextMuted);
+
+        foreach (var spikes in level.Spikes)
+        {
+            var count = Math.Max(1, (int)(spikes.W / 11f));
+            for (var i = 0; i < count; i++)
+                canvas.Draw(Shape.Triangle, new Vector2(spikes.X + (i + 0.5f) * spikes.W / count, spikes.Y + 5f), 14f, c.Steel);
+        }
+
+        foreach (var solid in level.Solids)
+        {
+            var b = solid.Box;
+            var width = solid == level.Solids[^1] ? b.W + PastTheEnd : b.W;
+            canvas.Fill(b.X, b.Y, width, b.H, c.Ground);
+            canvas.Fill(b.X, b.Y, width, 4f, c.GroundTop);
+        }
+
+        if (world.Has(Technique.InstantRetry))
+            foreach (var x in level.Checkpoints) Flag(canvas, x, 30f, world.Player.Position.X >= x ? c.Good : c.TextMuted, c);
+        Flag(canvas, level.GoalX, 62f, c.Highlight, c);
+
+        for (var i = 0; i < level.Coins.Count; i++)
+        {
+            if (world.IsCoinTaken(i)) continue;
+            var turn = Math.Abs(MathF.Cos((world.Clock + i * 6) * 0.07f)); // seen from the side as it spins
+            var at = level.Coins[i];
+            canvas.Oval(at.X, at.Y, 3f + 9f * turn, 12f, c.Coin);
+            canvas.Oval(at.X, at.Y, 6f * turn, 7f, c.Warning);
+        }
+
+        foreach (var saw in level.Saws)
+        {
+            var at = ToXna(saw.At(world.Clock));
+            for (var i = 0; i < 3; i++) canvas.Draw(Shape.Square, at, saw.Radius * 1.95f, c.Steel, world.Clock * 0.16f + i * MathF.PI / 6f);
+            canvas.Disc(at.X, at.Y, saw.Radius * 0.42f, c.Ink);
+        }
+    }
+
+    private static void Flag(Canvas canvas, float x, float height, Color color, Palette c)
+    {
+        canvas.Fill(x, -height, 2.5f, height, c.Steel);
+        canvas.Fill(x + 2.5f, -height, height * 0.42f, height * 0.3f, color);
+    }
+
+    /// <summary>Outline: the drawing. Filled: the part that can be hurt, that hits, or that is about to be hit.</summary>
+    private static void DrawBoxes(Canvas canvas, World world, Palette c)
+    {
+        canvas.Outline(ToArea(world.Player.Body), c.Text, 0.8f);
+        canvas.Fill(ToArea(world.Hurtbox), c.Good * 0.45f);
+        if (world.Player.SwingTick is >= 2 and <= 6) canvas.Fill(ToArea(world.Player.SwingBox), c.Accent * 0.4f);
+        foreach (var enemy in world.Enemies)
+        {
+            if (!enemy.Alive) continue;
+            canvas.Outline(ToArea(enemy.Body), c.Text, 0.8f);
+            if (enemy.State == EnemyState.Strike) canvas.Fill(ToArea(enemy.StrikeBox), c.Bad * 0.5f);
+        }
+        foreach (var saw in world.Level.Saws) canvas.Draw(Shape.Ring, ToXna(saw.At(world.Clock)), saw.Radius * 2f, c.Bad);
+        foreach (var spikes in world.Level.Spikes) canvas.Outline(ToArea(spikes), c.Bad, 1f);
+    }
+
+    private static void DrawScore(Canvas canvas, Area area, World world, Look look)
+    {
+        var c = look.Colors;
+        for (var i = 0; i < world.Tuning.MaxHealth; i++)
+            canvas.Disc(area.X + 24f + i * 22f, area.Y + 26f, 8f, i < world.Player.Health ? c.Bad : c.Border);
+        canvas.Text($"{Texts.Get("score", look.Language)} {world.Score}", area.X + 100f, area.Y + 15f, 18f, c.Text);
+        canvas.Text(string.Format(Texts.Get("attempt", look.Language), world.Attempts), area.X + 250f, area.Y + 15f, 18f, c.TextMuted);
+
+        if (!world.Has(Technique.ComboMeter) || world.Multiplier < 2) return;
+        var x = area.Right - 130f;
+        canvas.Text($"x{world.Multiplier}", x + 110f, area.Y + 6f, 36f, c.Highlight, heavy: true, align: 1f);
+        canvas.Fill(x, area.Y + 50f, 110f, 6f, c.Border);
+        canvas.Fill(x, area.Y + 50f, 110f * world.ComboLeft / world.Tuning.ComboTicks, 6f, c.Highlight);
+    }
+
+    private static void DrawResult(Canvas canvas, Area area, World world, Look look)
+    {
+        var c = look.Colors;
+        if (world.State == WorldState.Won) { ResultPanel.Draw(canvas, area, look, Texts.Get("won", look.Language), c.Good); return; }
+        if (world.Defeat == DefeatPhase.Loading)
+        {
+            ResultPanel.DrawLoading(canvas, area, look, world.StateTick / 20f);
+            return;
+        }
+        if (world.StateTick < 10) return; // first let the player see what happened
+
+        // So Close only changes what is said. The numbers come from the run itself.
+        var progress = world.Has(Technique.SoClose) ? world.LastProgress : (float?)null;
+        ResultPanel.Draw(canvas, area, look, Texts.Get("lost", look.Language), c.Bad,
+            progress is { } p ? string.Format(Texts.Get("done", look.Language), (int)(p * 100f)) : null,
+            progress, world.PreviousBest, world.Defeat == DefeatPhase.Ready ? Texts.Get("again", look.Language) : null);
+    }
+
+    public static Vector2 ToXna(System.Numerics.Vector2 v) => new(v.X, v.Y);
+
+    private static Area ToArea(Box b) => new(b.X, b.Y, b.W, b.H);
+}

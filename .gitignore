@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+captures/
+.vs/
+.vscode/
+.idea/
+*.user
+TestResults/
+*.trx
+.DS_Store
+Thumbs.db
+*.stackdump

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>GameFeelLab</AssemblyName>
+    <!-- Asks Windows for real pixels, so the window is not blurred on scaled displays. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>GameFeelLab.Game</RootNamespace>
+    <!-- Lets any newer .NET runtime start the game when .NET 10 is not installed. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+    <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GameFeelLab.Core\GameFeelLab.Core.csproj" />
+    <!-- Embedded, so the game never depends on the folder it is started from. -->
+    <EmbeddedResource Include="Assets\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <!-- The font licence travels with every copy of the game. -->
+    <Content Include="Assets\OFL-Inter.txt" Link="OFL-Inter.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

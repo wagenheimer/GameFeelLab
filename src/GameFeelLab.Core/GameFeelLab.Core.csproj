@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure simulation: no MonoGame here, so every technique can be unit tested. -->
+</Project>

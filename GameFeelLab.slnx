@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GameFeelLab.Core/GameFeelLab.Core.csproj" />
+    <Project Path="src/GameFeelLab.Game/GameFeelLab.Game.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GameFeelLab.Core.Tests/GameFeelLab.Core.Tests.csproj" />
+  </Folder>
+</Solution>
