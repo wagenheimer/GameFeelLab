@@ -19,8 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The match-3 lists only its seven techniques.** The other five are gone from the panel, their keys do nothing there, and "Turn all on" leaves the choices of the action room alone (`Panel`, `LabGame`). (83d474b)
 - **Match-3 differences are easy to see**: an arrow over a saved move and a cross over a lost one, points on every match and a large multiplier, a red frame when moves are running out, the time spent waiting after a defeat, and a flash held by Hit Stop (`MatchView`). (83d474b)
 
-### Fixed
-- **The game could take more than ten seconds to open** on computers where a USB device answers slowly, because SDL waited for it while looking for controllers through DirectInput. That search is now off (`Program`). Old generic gamepads that only speak DirectInput need `SDL_DIRECTINPUT_ENABLED=1`. (83d474b)
+### Performance
+- **The window opens sooner**, in about 0.8 s instead of 1.6 s on the computer used for testing, because SDL no longer looks for controllers through DirectInput (`Program`). Old generic gamepads that only speak DirectInput need `SDL_DIRECTINPUT_ENABLED=1`. Openings of ten seconds or more were still seen now and then on that computer, and their cause is not known yet. (83d474b)
 
 ### Internal
 - New tests: the match-3 demos, the timing reported for a jump press and the slide after a hit. (83d474b)
