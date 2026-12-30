@@ -81,6 +81,7 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
         {
             (true, Room.Match) when _overview => new MatchStage(MatchDemoSeed),
             (true, _) when _demo == Technique.LayeredSound => new LayeredSoundStage(CreateDemo),
+            (true, _) when _demo == Technique.HitStop => new HitStopStage(CreateDemo),
             (true, _) => CreateDemo(),
             (_, Room.Action) => ActionStage.Create(_techniques, _split),
             _ => new MatchStage(_techniques, _split, _seed),

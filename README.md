@@ -40,6 +40,7 @@ The game has been run on Windows. It uses MonoGame DesktopGL, which also support
 
 | Version | Date | Where |
 | --- | --- | --- |
+| 0.3.0 | 2026-12-29 | [GitHub release](https://github.com/wagenheimer/GameFeelLab/releases/tag/v0.3.0), Windows x64 |
 | 0.2.0 | 2026-12-29 | [GitHub release](https://github.com/wagenheimer/GameFeelLab/releases/tag/v0.2.0), Windows x64 |
 | 0.1.0 | 2026-12-29 | [GitHub release](https://github.com/wagenheimer/GameFeelLab/releases/tag/v0.1.0), Windows x64 |
 
@@ -50,7 +51,7 @@ The game has been run on Windows. It uses MonoGame DesktopGL, which also support
 | F1 | **Input Buffering** | A press counts only on its exact tick | A press made early waits for its moment | 100 ms | `World.Player.cs` |
 | F2 | **Coyote Time** | No floor, no jump | The jump still works just after the ledge | 100 ms | `World.Player.cs` |
 | F3 | **Forgiving Hurtbox** | You can be hurt anywhere on the drawing | Only a smaller area inside it can be hurt | 5 px sides, 7 px top | `World.Combat.cs` |
-| F4 | **Hit Stop** | Hits pass through | The game freezes for an instant on contact | 83 ms, 167 ms on a kill | `World.Combat.cs` |
+| F4 | **Hit Stop** | Hits pass through | The game freezes for an instant on contact | 133 ms, 267 ms on a kill | `World.Combat.cs` |
 | F5 | **Layered Impact Sound** | Only the click | The same click, a low thump and, on a kill, debris | 2 or 3 layers | `Sound.cs` |
 | F6 | **Combo Meter** | Every hit is worth the same | Varied hits in a row multiply the score | 2 s, up to x8 | `World.cs` |
 | F7 | **Telegraphed Danger** | The enemy attacks with no warning | Pose, sound and marked area come first | 600 ms | `World.Combat.cs` |
@@ -77,7 +78,7 @@ Every press of the jump button is shown: a key at the top lights up, and a mark 
 
 ![Hit Stop](docs/images/hit-stop.gif)
 
-**Hit Stop:** the same blow, held for an instant on the lower side. The flash, the push and the shake are on both
+**Hit Stop:** the same blow, held for an instant on the lower side. The flash, the push and the shake are on both; the zoom and the faded scenery last only as long as the freeze
 
 ### Does it work in a casual game?
 

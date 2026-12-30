@@ -44,7 +44,12 @@ public class ActionStage : Stage
 {
     private readonly ActionView _withView = new(), _withoutView = new();
 
-    protected ActionStage(World with, World? without) => (With, Without) = (with, without);
+    /// <param name="notesFreeze">Writes over each hit how long the game froze.</param>
+    protected ActionStage(World with, World? without, bool notesFreeze = false)
+    {
+        (With, Without) = (with, without);
+        _withView.NotesFreeze = _withoutView.NotesFreeze = notesFreeze;
+    }
 
     public static ActionStage Create(TechniqueSet techniques, bool split) => new(
         new World(LevelBuilder.Build(techniques), techniques),
@@ -91,7 +96,7 @@ public class ActionStage : Stage
 }
 
 /// <summary>Plays one of the prepared demos, which bring their own input.</summary>
-public sealed class DemoStage(Demo demo) : ActionStage(demo.On, demo.Off)
+public sealed class DemoStage(Demo demo) : ActionStage(demo.On, demo.Off, demo.Technique == Technique.HitStop)
 {
     public override string Title => Texts.Name(demo.Technique);
     public override string Note => demo.SameInput ? "same.input" : "same.situation";

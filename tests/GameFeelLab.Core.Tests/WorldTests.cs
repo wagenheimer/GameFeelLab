@@ -171,7 +171,7 @@ public class WorldTests
     {
         var level = new LevelBuilder().Enemy(80f, EnemyKind.Brute, 80f, 80f).Ground(500f).Finish(480f);
         var world = new World(level, TechniqueSet.Only(Technique.HitStop));
-        Run(world, 10, w => new InputFrame(AttackPressed: w.Tick == 0));
+        Run(world, 10 + world.Tuning.HitStopTicks, w => new InputFrame(AttackPressed: w.Tick == 0)); // the whole freeze fits
         Assert.Equal(world.Tuning.HitStopTicks, world.Tick - world.Clock);
     }
 

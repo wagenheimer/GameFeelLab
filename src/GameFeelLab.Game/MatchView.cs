@@ -17,6 +17,7 @@ public sealed class MatchView
 
     // In canvas units.
     private const float PopShake = 3f, BigPopShake = 6f, ShakeKept = 0.84f, Shiver = 3f;
+    private const float FreezeFade = 0.3f; // what is left of the other pieces while Hit Stop holds a match
     private static readonly Shape[] Shapes = [Shape.Star, Shape.Disc, Shape.Diamond, Shape.Triangle, Shape.Square];
 
     private readonly Particles _particles = new();
@@ -50,7 +51,7 @@ public sealed class MatchView
 
     private void Age(MatchBoard board)
     {
-        _shake *= ShakeKept;
+        if (board.FreezeLeft == 0) _shake *= ShakeKept; // a freeze keeps the shake for the moment it lets go
         LastImpact = LastImpact.Next();
         _ignored.Age++;
         _tap.Age++;
@@ -102,7 +103,7 @@ public sealed class MatchView
         DrawHeader(canvas, area, board, look);
         canvas.End();
 
-        var shake = new Vector2(MathF.Cos(board.Tick * 2.4f), MathF.Sin(board.Tick * 3.1f)) * _shake;
+        var shake = new Vector2(MathF.Cos(board.Tick * 2.4f), MathF.Sin(board.Tick * 3.1f)) * (board.FreezeLeft > 0 ? 0f : _shake);
         canvas.BeginWorld(_board, 1f, new Vector2(_board.X, _board.Y) + shake);
         for (var y = 0; y < MatchBoard.Height; y++)
             for (var x = 0; x < MatchBoard.Width; x++)
@@ -144,6 +145,8 @@ public sealed class MatchView
             if (board.StateTick < 4) { color = c.Text; canvas.Fill(tile.Inset(2f), c.Pieces[kind]); }
             if (board.FreezeLeft > 0) centre.X += board.Tick % 2 == 0 ? Shiver : -Shiver;
         }
+
+        else if (board.FreezeLeft > 0) color *= FreezeFade;
 
         if (board.Selected == cell) canvas.Fill(tile.Inset(2f), c.Accent * 0.45f);
         canvas.Draw(Shapes[kind], centre, Math.Max(0f, size), color);

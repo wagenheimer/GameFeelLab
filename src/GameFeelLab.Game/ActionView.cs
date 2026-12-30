@@ -24,20 +24,34 @@ public sealed class ActionView
 
     // Camera shake after a hit, a finishing blow and being hurt, in world pixels. Each tick keeps this much of it.
     private const float HitShake = 2.4f, KillShake = 5f, HurtShake = 4f, ShakeKept = 0.84f;
+    // Hit Stop: while the game is frozen the camera closes in on the contact and the scenery fades, then both let go.
+    private const float HitZoom = 0.10f, KillZoom = 0.20f; // how much closer, as a share of the normal size
+    private const float FreezeVeil = 0.34f;  // how much of the scenery is covered
+    private const float HoldKept = 0.62f;    // share of the effect left on each tick after the freeze
+    private const int FreezeNoteTicks = 55;  // how long the note over a hit stays
+    private float _hold;                     // 1 while frozen, then falls to 0
+    private (Vector2 At, bool Heavy, int Frozen, int Age)? _held; // the last hit and how many ticks it froze
+
     private const int ImpactTicks = 8;       // life of the star at the point of contact
     private const int PressMarkTicks = 85;   // how long the result of a jump press stays on screen
 
     /// <summary>The last hit, for the display of the sound layers.</summary>
     public ImpactClock LastImpact { get; private set; } = ImpactClock.Never;
 
+    /// <summary>Writes over each hit how long the game froze. For the demo of Hit Stop.</summary>
+    public bool NotesFreeze { get; set; }
+
     /// <summary>Call after each simulation tick.</summary>
     public void Observe(World world, Palette colors)
     {
-        if (world.FreezeLeft == 0) { _particles.Step(); _art.Step(world); }
-        _shake *= ShakeKept;
+        // A freeze stops the drawing too: the camera waits, and the shake is kept for the moment the game lets go.
+        var frozen = world.FreezeLeft > 0;
+        if (!frozen) { _particles.Step(); _art.Step(world); _shake *= ShakeKept; }
+        _hold = frozen ? 1f : _hold * HoldKept;
+        if (_held is { } held) _held = held with { Age = held.Age + 1 };
         LastImpact = LastImpact.Next();
         _impacts.RemoveAll(i => world.Clock - i.Clock > ImpactTicks);
-        MoveCamera(world); // per tick, not per drawing, so slow motion and skipped frames look the same
+        if (!frozen) MoveCamera(world); // per tick, not per drawing, so slow motion and skipped frames look the same
         if (_popup is { } popup) _popup = popup.Age > 40 ? null : popup with { Age = popup.Age + 1 };
 
         foreach (var e in world.Events)
@@ -58,7 +72,7 @@ public sealed class ActionView
                 case SimEventKind.Land when e.Value > 200: _particles.Burst(at, colors.GroundTop, 5, 1.2f, 2f, 16); break;
                 case SimEventKind.Hurt or SimEventKind.Death: _particles.Burst(at - new Vector2(0f, 16f), colors.Scarf, 12, 2.8f, 2.4f); _shake = HurtShake; break;
                 case SimEventKind.ComboUp: _popup = (at - new Vector2(0f, 64f), $"x{e.Value}", 0); break;
-                case SimEventKind.Respawn: _particles.Clear(); _impacts.Clear(); _cameraX = float.NaN; break;
+                case SimEventKind.Respawn: _particles.Clear(); _impacts.Clear(); _held = null; _cameraX = float.NaN; break;
             }
         }
     }
@@ -68,6 +82,8 @@ public sealed class ActionView
         _impacts.Add((at, world.Clock, heavy));
         _shake = Math.Max(_shake, heavy ? KillShake : HitShake);
         LastImpact = new ImpactClock(0, heavy);
+        _held = (at, heavy, world.FreezeLeft, 0);
+        if (world.FreezeLeft > 0) _hold = 1f;
     }
 
     public void Draw(Canvas canvas, Area area, World world, Look look)
@@ -79,17 +95,26 @@ public sealed class ActionView
         _width = width;
         if (float.IsNaN(_cameraX)) _cameraX = CameraTarget(world);
         // The direction comes from the tick, so the same run always shakes the same way. The score does not move.
-        var shake = new Vector2(MathF.Cos(world.Tick * 2.4f), MathF.Sin(world.Tick * 3.1f)) * _shake;
+        var shake = new Vector2(MathF.Cos(world.Tick * 2.4f), MathF.Sin(world.Tick * 3.1f)) * (world.FreezeLeft > 0 ? 0f : _shake);
         var camera = new Vector2(_cameraX, -top) + shake;
+        if (_held is { } hit && _hold > 0.01f)
+        {
+            // Closes in on the point of contact, which stays where it is on the screen.
+            var closer = 1f + (hit.Heavy ? KillZoom : HitZoom) * _hold;
+            zoom *= closer;
+            camera = hit.At - (hit.At - camera) / closer;
+        }
 
         canvas.BeginWorld(area, zoom, camera);
         DrawBackground(canvas, camera, width, top + FloorMargin, c);
         DrawLevel(canvas, world, look, top);
+        if (_hold > 0.01f) canvas.Fill(camera.X, camera.Y, width, top + FloorMargin, c.Text * (FreezeVeil * _hold));
         DrawImpacts(canvas, world, c); // behind the enemy, so its white flash is what stands out
         foreach (var enemy in world.Enemies) _art.DrawEnemy(canvas, world, enemy, c);
         if (world.State != WorldState.Dead || world.StateTick < 3) _art.DrawPlayer(canvas, world, c);
         _particles.Draw(canvas);
         DrawJumpPress(canvas, world, look);
+        DrawFreezeNote(canvas, look);
         if (_popup is { } popup)
             canvas.Text(popup.Text, popup.At.X, popup.At.Y - popup.Age * 0.4f, 15f, c.Highlight, heavy: true, align: 0.5f);
         if (look.Boxes) DrawBoxes(canvas, world, c);
@@ -112,6 +137,18 @@ public sealed class ActionView
             canvas.Draw(Shape.Star, at, size, c.Warning, clock);
             canvas.Draw(Shape.Star, at, size * 0.6f, c.Coin, clock + 0.6f);
         }
+    }
+
+    private void DrawFreezeNote(Canvas canvas, Look look)
+    {
+        if (!NotesFreeze || _held is not { Age: < FreezeNoteTicks } hit) return;
+        var c = look.Colors;
+        var froze = hit.Frozen > 0;
+        var text = string.Format(Texts.Get(froze ? "freeze.on" : "freeze.off", look.Language), Texts.Milliseconds(hit.Frozen));
+        var width = canvas.Measure(text, 11f, heavy: true).X + 14f;
+        var plate = new Area(hit.At.X - width / 2f, 9f, width, 18f); // inside the floor, clear of the fighters and of the score
+        canvas.Round(plate, 5f, froze ? c.Accent : c.TextMuted);
+        canvas.Text(text, plate.Centre.X, plate.Y + 2.2f, 11f, froze ? c.OnAccent : c.Surface, heavy: true, align: 0.5f);
     }
 
     /// <summary>

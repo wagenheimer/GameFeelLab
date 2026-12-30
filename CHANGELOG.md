@@ -4,6 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- **The Hit Stop demo plays twice**, first at normal speed and then in slow motion around each hit, and writes over both sides how long the game froze (`HitStopStage`).
+
+### Changed
+- **Hit Stop can be seen as well as felt**: 133 ms on a hit and 267 ms on a finishing blow, before 83 and 167 (`Tuning`). While it lasts the camera closes in on the contact and the scenery fades; in the match-3 the other pieces fade.
+
+### Fixed
+- **The camera kept moving and shaking during a freeze**, which hid most of it. It now stops, and the shake comes when the game lets go (`ActionView`, `MatchView`).
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
