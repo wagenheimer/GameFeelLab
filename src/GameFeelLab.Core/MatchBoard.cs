@@ -7,7 +7,7 @@ public readonly record struct Cell(int X, int Y)
 
 public enum MatchState { Idle, Swapping, SwappingBack, Popping, Falling, Won, Lost }
 
-public enum MatchEventKind { Select, Swap, Refuse, Pop, Settle, LowMoves, Win, Lose, Restart, Shuffle }
+public enum MatchEventKind { Select, Swap, Refuse, Pop, Settle, LowMoves, Win, Lose, Restart, Shuffle, Ignored }
 
 public readonly record struct MatchEvent(MatchEventKind Kind, Cell Cell = default, int Value = 0);
 
@@ -36,14 +36,17 @@ public sealed class MatchBoard
     private readonly float[,] _heights = new float[Width, Height];
     private readonly bool[,] _popping = new bool[Width, Height];
     private readonly List<MatchEvent> _events = [];
-    private readonly int _seed;
+    private readonly int _seed, _startMoves, _startGoal;
     private Random _random;
     private float _fallSpeed;
     private (Cell From, Cell To)? _buffered;
     private bool _retryRequested;
 
-    public MatchBoard(TechniqueSet techniques, int seed, Tuning? tuning = null)
+    /// <param name="moves">Moves at the start. Demos begin near the end, where some techniques show.</param>
+    /// <param name="goal">Goal pieces still missing at the start.</param>
+    public MatchBoard(TechniqueSet techniques, int seed, Tuning? tuning = null, int moves = MoveCount, int goal = GoalCount)
     {
+        (MovesLeft, GoalLeft) = (_startMoves, _startGoal) = (moves, goal);
         Techniques = techniques;
         Tuning = tuning ?? new Tuning();
         _seed = seed;
@@ -52,8 +55,13 @@ public sealed class MatchBoard
     }
 
     /// <summary>The techniques that make sense in this room. The others need a character or a level.</summary>
-    public static bool Uses(Technique technique) => technique is Technique.InputBuffering or Technique.HitStop
-        or Technique.LayeredSound or Technique.ComboMeter or Technique.Telegraph or Technique.SoClose or Technique.InstantRetry;
+    public static readonly TechniqueSet Used = new[]
+    {
+        Technique.InputBuffering, Technique.HitStop, Technique.LayeredSound, Technique.ComboMeter, Technique.Telegraph,
+        Technique.SoClose, Technique.InstantRetry,
+    }.Aggregate(TechniqueSet.None, (set, technique) => set.Plus(TechniqueSet.Only(technique)));
+
+    public static bool Uses(Technique technique) => Used.Has(technique);
 
     public TechniqueSet Techniques { get; set; }
     public Tuning Tuning { get; }
@@ -62,8 +70,8 @@ public sealed class MatchBoard
     public int StateTick { get; private set; }
     public int Tick { get; private set; }
     public int FreezeLeft { get; private set; }
-    public int MovesLeft { get; private set; } = MoveCount;
-    public int GoalLeft { get; private set; } = GoalCount;
+    public int MovesLeft { get; private set; }
+    public int GoalLeft { get; private set; }
     public int Score { get; private set; }
     public int Attempts { get; private set; } = 1;
     public int PopCount { get; private set; }
@@ -76,6 +84,13 @@ public sealed class MatchBoard
     public Cell? Selected { get; private set; }
     public (Cell From, Cell To) Swap { get; private set; }
     public bool HasBufferedMove => _buffered is not null;
+    public (Cell From, Cell To)? BufferedMove => _buffered;
+
+    /// <summary>Points paid by the last wave, multiplier included.</summary>
+    public int LastPoints { get; private set; }
+
+    /// <summary>Whether the last wave had more than three pieces, which makes it a heavy hit.</summary>
+    public bool LastPopWasBig { get; private set; }
 
     /// <summary>Telegraph in this room: warn before the moves run out, while there is time to change plans.</summary>
     public bool WarnsLowMoves => Techniques.Has(Technique.Telegraph) && MovesLeft <= LowMoves && State < MatchState.Won;
@@ -151,8 +166,8 @@ public sealed class MatchBoard
     private void Pick(Cell cell)
     {
         var busy = State != MatchState.Idle;
-        // Without buffering, touching the board while pieces move does nothing at all.
-        if (busy && !Techniques.Has(Technique.InputBuffering)) return;
+        // Without buffering, touching the board while pieces move does nothing. The event only lets the screen say so.
+        if (busy && !Techniques.Has(Technique.InputBuffering)) { _events.Add(new MatchEvent(MatchEventKind.Ignored, cell)); return; }
 
         if (Selected is not { } first || !first.IsNextTo(cell))
         {
@@ -196,10 +211,12 @@ public sealed class MatchBoard
 
         Cascade = cascade;
         PopCount++;
-        Score += count * 10 * Multiplier;
+        LastPoints = count * 10 * Multiplier;
+        LastPopWasBig = count > 3;
+        Score += LastPoints;
         SetState(MatchState.Popping);
         _events.Add(new MatchEvent(MatchEventKind.Pop, middle, count));
-        if (Techniques.Has(Technique.HitStop)) FreezeLeft = count > 3 ? Tuning.HeavyHitStopTicks : Tuning.HitStopTicks;
+        if (Techniques.Has(Technique.HitStop)) FreezeLeft = LastPopWasBig ? Tuning.HeavyHitStopTicks : Tuning.HitStopTicks;
         return true;
     }
 
@@ -297,8 +314,8 @@ public sealed class MatchBoard
     private void Restart()
     {
         _random = new Random(_seed);
-        MovesLeft = MoveCount;
-        GoalLeft = GoalCount;
+        MovesLeft = _startMoves;
+        GoalLeft = _startGoal;
         Score = 0;
         Cascade = 0;
         Attempts++;

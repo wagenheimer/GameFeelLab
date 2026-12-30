@@ -18,6 +18,12 @@ public abstract class Stage
     public abstract void Draw(Canvas canvas, Area area, Look look, Cell? cursor);
     public abstract void PlaySounds(ISoundOutput output, bool sideWithTechniques);
     public virtual void SetTechniques(TechniqueSet techniques) { }
+
+    /// <summary>When a stage chooses by itself which side is heard, this says which one.</summary>
+    public virtual bool? SideHeard => null;
+
+    /// <summary>The last hit on one side, for the display of the sound layers.</summary>
+    public abstract ImpactClock LastImpact(bool sideWithTechniques);
     public virtual Cell? CellAt(Microsoft.Xna.Framework.Vector2 point) => null;
 
     protected const float Gap = 6f;
@@ -63,6 +69,9 @@ public class ActionStage : Stage
 
     public override void SetTechniques(TechniqueSet techniques) => With.SetTechniques(techniques);
 
+    public override ImpactClock LastImpact(bool sideWithTechniques) =>
+        (sideWithTechniques || Without is null ? _withView : _withoutView).LastImpact;
+
     public override void Draw(Canvas canvas, Area area, Look look, Cell? cursor)
     {
         if (Without is null) { _withView.Draw(canvas, area, With, look); return; }
@@ -93,54 +102,62 @@ public sealed class DemoStage(Demo demo) : ActionStage(demo.On, demo.Off)
 /// <summary>Match-3 room. Split screen puts the boards side by side.</summary>
 public sealed class MatchStage : Stage
 {
-    private const int DemoTicks = 720; // 12 seconds
+    private const int OverviewTicks = 720; // 12 seconds
 
-    private readonly MatchView _withView = new(), _withoutView = new();
+    private readonly MatchView _withView, _withoutView;
     private readonly MatchBoard _with;
     private readonly MatchBoard? _without;
-    private readonly MatchBot? _withBot, _withoutBot;
+    private readonly MatchDemo? _demo;             // one technique
+    private readonly MatchBot? _withBot, _withoutBot; // all of them together
     private int _tick;
 
-    public MatchStage(TechniqueSet techniques, bool split, int seed, bool demo = false)
+    private MatchStage(MatchBoard with, MatchBoard? without)
     {
-        _with = new MatchBoard(techniques, seed);
-        if (split || demo) _without = new MatchBoard(TechniqueSet.None, seed);
-        if (demo) (_withBot, _withoutBot) = (new MatchBot(), new MatchBot());
+        (_with, _without) = (with, without);
+        (_withView, _withoutView) = (new MatchView { ShowsWait = IsSplit }, new MatchView { ShowsWait = IsSplit });
     }
 
+    public MatchStage(TechniqueSet techniques, bool split, int seed)
+        : this(new MatchBoard(techniques, seed), split ? new MatchBoard(TechniqueSet.None, seed) : null) { }
+
+    /// <summary>Everything on against everything off, each board played by the same impatient bot.</summary>
+    public MatchStage(int overviewSeed) : this(MatchBoard.Used, true, overviewSeed) => (_withBot, _withoutBot) = (new MatchBot(), new MatchBot());
+
+    public MatchStage(MatchDemo demo) : this(demo.On, demo.Off) => _demo = demo;
+
     public override bool IsSplit => _without is not null;
-    public override string? Title => _withBot is null ? null : "match.title";
-    public override string? Note => _withBot is null ? null : "same.situation";
-    public override bool Finished => _withBot is not null && _tick >= DemoTicks;
+    public override string? Title => _demo is not null ? Texts.Name(_demo.Technique) : _withBot is not null ? "match.title" : null;
+    public override string? Note => _demo is not null || _withBot is not null ? "same.situation" : null;
+    public override bool Finished => _demo?.Finished ?? (_withBot is not null && _tick >= OverviewTicks);
 
     public override void Step(StageInput input, Palette colors)
     {
         _tick++;
-        _with.Step(_withBot is null ? input.Pick : _withBot.Decide(_with), input.Restart);
+        if (_demo is not null) _demo.Step();
+        else
+        {
+            _with.Step(_withBot is null ? input.Pick : _withBot.Decide(_with), input.Restart);
+            _without?.Step(_withoutBot is null ? input.Pick : _withoutBot.Decide(_without), input.Restart);
+        }
         _withView.Observe(_with, colors);
-        if (_without is null) return;
-        _without.Step(_withoutBot is null ? input.Pick : _withoutBot.Decide(_without), input.Restart);
-        _withoutView.Observe(_without, colors);
+        if (_without is not null) _withoutView.Observe(_without, colors);
     }
 
     public override void SetTechniques(TechniqueSet techniques) => _with.Techniques = techniques;
+
+    public override ImpactClock LastImpact(bool sideWithTechniques) =>
+        (sideWithTechniques || _without is null ? _withView : _withoutView).LastImpact;
 
     public override Cell? CellAt(Microsoft.Xna.Framework.Vector2 point) =>
         _withView.CellAt(point) ?? (_without is null ? null : _withoutView.CellAt(point));
 
     public override void Draw(Canvas canvas, Area area, Look look, Cell? cursor)
     {
-        if (_without is null)
-        {
-            _withView.Draw(canvas, area, _with, look, cursor);
-            DrawQueued(canvas, area, look);
-            return;
-        }
+        if (_without is null) { _withView.Draw(canvas, area, _with, look, cursor); return; }
         var half = (area.W - Gap) / 2f;
         Area left = area with { W = half }, right = new(area.X + half + Gap, area.Y, half, area.H);
         _withoutView.Draw(canvas, left, _without, look, cursor);
         _withView.Draw(canvas, right, _with, look, cursor);
-        DrawQueued(canvas, right, look);
         canvas.Begin();
         canvas.Fill(left.Right, area.Y, Gap, area.H, look.Colors.Surface);
         DrawLabel(canvas, left, look, false, atTop: true);
@@ -148,14 +165,77 @@ public sealed class MatchStage : Stage
         canvas.End();
     }
 
-    private void DrawQueued(Canvas canvas, Area area, Look look)
+    public override void PlaySounds(ISoundOutput output, bool sideWithTechniques) =>
+        SoundCues.Play(sideWithTechniques || _without is null ? _with : _without, output);
+}
+
+/// <summary>
+/// Demo of Layered Impact Sound, for either room. Two sounds cannot be compared at the same time, so it goes in turns:
+/// first each layer alone and then together, then the scene heard without the technique, then the same scene with it.
+/// </summary>
+/// <param name="create">Makes a fresh copy of the scene.</param>
+public sealed class LayeredSoundStage(Func<Stage> create) : Stage
+{
+    private const int LightTicks = 26; // how long a light stays on in the sound test
+
+    private Stage _scene = create();
+    private int _tick;
+    private bool _secondTurn;
+
+    private bool InAudition => _tick < Audition.End;
+
+    public override bool IsSplit => true;
+    public override string? Title => _scene.Title;
+    public override string? Note => _scene.Note;
+    public override bool Finished => _secondTurn && _scene.Finished;
+    public override bool? SideHeard => InAudition || _secondTurn;
+    public override ImpactClock LastImpact(bool sideWithTechniques) => _scene.LastImpact(sideWithTechniques);
+
+    public override void Step(StageInput input, Palette colors)
     {
-        if (!_with.HasBufferedMove) return;
+        _tick++;
+        if (InAudition) return;
+        if (_scene.Finished && !_secondTurn) (_scene, _secondTurn) = (create(), true);
+        _scene.Step(input, colors);
+    }
+
+    public override void PlaySounds(ISoundOutput output, bool sideWithTechniques)
+    {
+        if (InAudition) SoundCues.PlayAudition(_tick, output);
+        else _scene.PlaySounds(output, sideWithTechniques);
+    }
+
+    public override void Draw(Canvas canvas, Area area, Look look, Cell? cursor)
+    {
+        _scene.Draw(canvas, area, look, null);
         canvas.Begin();
-        canvas.Text(Texts.Get("queued", look.Language), area.Centre.X, area.Bottom - 20f, 14f, look.Colors.Accent, align: 0.5f);
+        if (InAudition) DrawAudition(canvas, area, look); else DrawTurn(canvas, area, look);
         canvas.End();
     }
 
-    public override void PlaySounds(ISoundOutput output, bool sideWithTechniques) =>
-        SoundCues.Play(sideWithTechniques || _without is null ? _with : _without, output);
+    private void DrawAudition(Canvas canvas, Area area, Look look)
+    {
+        const float scale = 2f;
+        var c = look.Colors;
+        var card = new Area(area.Centre.X - 380f, area.Centre.Y - 85f, 760f, 170f);
+        canvas.Fill(area, c.Surface * 0.6f); // the scene waits behind
+        canvas.Panel(card, 18f, c.Surface, c.Border);
+        canvas.Text(Texts.Get("audition", look.Language), card.Centre.X, card.Y + 20f, 24f, c.Text, heavy: true, align: 0.5f);
+
+        bool On(int start) => _tick >= start && _tick < start + LightTicks;
+        var all = On(Audition.Together) || On(Audition.Again);
+        LayerMeter.Draw(canvas, card.Centre.X - LayerMeter.Width, card.Y + 80f, scale, look,
+            [all || On(Audition.Click), all || On(Audition.Thump), all || On(Audition.Debris)]);
+    }
+
+    private void DrawTurn(Canvas canvas, Area area, Look look)
+    {
+        var c = look.Colors;
+        var text = $"{Texts.Get("listening", look.Language)} {Texts.Get(_secondTurn ? "with" : "without", look.Language)}";
+        var words = canvas.Measure(text, 22f, heavy: true).X;
+        var bar = new Area(area.Centre.X - (words + LayerMeter.Width + 56f) / 2f, area.Bottom - 43f, words + LayerMeter.Width + 56f, 40f);
+        canvas.Panel(bar, 14f, c.Surface, _secondTurn ? c.Accent : c.TextMuted);
+        canvas.Text(text, bar.X + 18f, bar.Y + 6f, 22f, _secondTurn ? c.Accent : c.Text, heavy: true);
+        LayerMeter.Draw(canvas, bar.Right - LayerMeter.Width - 12f, bar.Y + 6f, 1f, look, _scene.LastImpact(_secondTurn), _secondTurn);
+    }
 }

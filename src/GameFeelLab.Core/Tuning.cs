@@ -23,8 +23,12 @@ public sealed record Tuning
     public float HurtboxTopInset { get; init; } = 7f;
 
     // Hit Stop.
-    public int HitStopTicks { get; init; } = 3;           // 50 ms on a normal hit
-    public int HeavyHitStopTicks { get; init; } = 6;      // 100 ms on a finishing blow
+    public int HitStopTicks { get; init; } = 5;           // 83 ms on a normal hit
+    public int HeavyHitStopTicks { get; init; } = 10;     // 167 ms on a finishing blow
+
+    // Knockback. The same with every technique on or off: Hit Stop is only the freeze.
+    public float KnockbackDistance { get; init; } = 24f;  // px in total, one body width of the small enemy
+    public float KnockbackShare { get; init; } = 0.22f;   // part of what is left covered each tick: fast, then slow
 
     // Combo Meter.
     public int ComboTicks { get; init; } = 120;           // 2 s to land the next hit

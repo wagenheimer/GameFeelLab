@@ -4,6 +4,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- **Every press of the jump button is visible**: a key at the top lights up while it is down, and a mark stays where the feet were with the result, such as "50 ms late: accepted" or "67 ms early: ignored". It works with the techniques on or off and on both sides of the split screen (`JumpPress`, `ActionView`).
+- **One demo per technique in the match-3**, on two equal boards that differ only in that technique and start close to the moment that matters (`MatchDemos`). From the command line: `--demo Match.ComboMeter`.
+- **Sound test** in the Layered Impact Sound demo: each layer alone, then all together, then the same scene heard without and with the technique, with lights that show which layers are playing (`LayeredSoundStage`, `LayerMeter`).
+
+### Changed
+- **Hits have weight.** The enemy flashes, flattens and slides back 24 px over several ticks instead of moving 12 px at once; a defeated enemy is thrown away spinning instead of vanishing; the camera shakes and a star marks the contact. The big enemy, which did not react at all, now leans back. All of this is the same with every technique on or off (`CharacterArt`, `ActionView`, `World.Combat`).
+- **Hit Stop is longer**: 83 ms on a hit and 167 ms on a finishing blow, before 50 and 100 (`Tuning`). The stick is now level with the enemy during the freeze.
+- **New sounds**, built from public domain recordings by Kenney instead of beeps made in code (`Clips`, `tools/prepare_sounds.py`). The music is much quieter.
+- **Layered Impact Sound compares the same hit**: without it only the click plays, with it the very same click gains a thump and debris. Before, the plain side had a different sound.
+- **The match-3 lists only its seven techniques.** The other five are gone from the panel, their keys do nothing there, and "Turn all on" leaves the choices of the action room alone (`Panel`, `LabGame`).
+- **Match-3 differences are easy to see**: an arrow over a saved move and a cross over a lost one, points on every match and a large multiplier, a red frame when moves are running out, the time spent waiting after a defeat, and a flash held by Hit Stop (`MatchView`).
+
+### Fixed
+- **The game could take more than ten seconds to open** on computers where a USB device answers slowly, because SDL waited for it while looking for controllers through DirectInput. That search is now off (`Program`). Old generic gamepads that only speak DirectInput need `SDL_DIRECTINPUT_ENABLED=1`.
+
+### Internal
+- New tests: the match-3 demos, the timing reported for a jump press and the slide after a hit.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

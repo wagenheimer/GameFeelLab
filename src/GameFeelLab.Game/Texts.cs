@@ -56,7 +56,24 @@ public static class Texts
         ["sign.peak"] = ("Tension", "Tensão"),
         ["sign.rest"] = ("Release", "Alívio"),
         ["match.title"] = ("The same ideas in a match-3", "As mesmas ideias em um match-3"),
-        ["not.here"] = ("Not used in this room", "Não se usa nesta sala"),
+        ["key.jump"] = ("Jump", "Pular"),
+        ["press.waiting"] = ("Saved...", "Guardado..."),
+        ["press.lost"] = ("Not on the floor: ignored", "Fora do chão: ignorado"),
+        ["press.early.saved"] = ("{0} early: saved", "{0} antes: guardado"),
+        ["press.early.lost"] = ("{0} early: ignored", "{0} antes: ignorado"),
+        ["press.late.saved"] = ("{0} late: accepted", "{0} depois: aceito"),
+        ["press.late.lost"] = ("{0} late: ignored", "{0} depois: ignorado"),
+        ["layer.click"] = ("Click", "Estalo"),
+        ["layer.thump"] = ("Thump", "Grave"),
+        ["layer.debris"] = ("Debris", "Destroços"),
+        ["audition"] = ("One layer at a time, then all together", "Uma camada por vez, depois todas juntas"),
+        ["listening"] = ("Listening:", "Ouvindo:"),
+        ["match.ignored"] = ("Move ignored: pieces are still moving", "Jogada ignorada: as peças ainda se movem"),
+        ["match.freeze"] = ("Freeze: {0}", "Congelou: {0}"),
+        ["match.low"] = ("Only {0} moves left!", "Só mais {0} jogadas!"),
+        ["match.last"] = ("Last move!", "Última jogada!"),
+        ["match.wait"] = ("Waiting: {0:0.0} s", "Esperando: {0:0.0} s"),
+        ["match.back"] = ("Playing again in {0:0.0} s", "De volta em {0:0.0} s"),
 
         ["InputBuffering"] = ("Remembers a press made a little too early and runs it as soon as it can.",
             "Guarda o comando dado um pouco antes da hora e executa assim que dá."),
@@ -118,13 +135,15 @@ public static class Texts
         return Get(room == Room.Match && Table.ContainsKey(special) ? special : technique.ToString(), language);
     }
 
+    public static string Milliseconds(int ticks) => $"{(ticks * 1000 + 30) / 60} ms";
+
     /// <summary>The value in use, so the screen always tells the truth about the tuning.</summary>
     public static string Value(Technique technique, Room room, Tuning t)
     {
         // Only these two use the same numbers in both rooms.
         if (room == Room.Match && technique is not (Technique.HitStop or Technique.InstantRetry)) return "";
 
-        static string Ms(int ticks) => $"{ticks * 1000 / 60} ms";
+        static string Ms(int ticks) => Milliseconds(ticks);
         return technique switch
         {
             Technique.InputBuffering => Ms(t.BufferTicks),

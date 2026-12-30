@@ -28,6 +28,7 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
     private TechniqueSet _techniques = TechniqueSet.None; // starts plain: turning things on is the point
     private Technique _focus = Technique.InputBuffering;
     private Technique? _demo;
+    private bool _overview; // the match-3 demo with everything on, asked for with --demo Match
     private Room _room;
     private bool _split, _slow, _boxes, _hearsWith = true;
     private int _frame, _seed = 1, _hold;
@@ -62,7 +63,7 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
         _canvas = new Canvas(GraphicsDevice);
         if (_options.CaptureFolder is null) _speakers = new Speakers();
         if (_demo is { } technique) _focus = technique;
-        if (_options.HasDemo && _demo is null) _demo = _focus; // the match-3 demo has no single technique
+        if (_options.HasDemo && _demo is null) (_demo, _overview) = (_focus, true);
         BuildStage();
     }
 
@@ -78,12 +79,17 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
         _pending = default;
         _stage = (InDemo, _room) switch
         {
-            (true, Room.Action) => new DemoStage(Demos.Create(_demo!.Value)),
-            (true, _) => new MatchStage(TechniqueSet.All, true, MatchDemoSeed, demo: true),
+            (true, Room.Match) when _overview => new MatchStage(MatchDemoSeed),
+            (true, _) when _demo == Technique.LayeredSound => new LayeredSoundStage(CreateDemo),
+            (true, _) => CreateDemo(),
             (_, Room.Action) => ActionStage.Create(_techniques, _split),
             _ => new MatchStage(_techniques, _split, _seed),
         };
     }
+
+    private Stage CreateDemo() => _room == Room.Match
+        ? new MatchStage(MatchDemos.Create(_demo!.Value))
+        : new DemoStage(Demos.Create(_demo!.Value));
 
     protected override void Update(GameTime gameTime)
     {
@@ -123,22 +129,24 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
 
     private void Run(Command command)
     {
+        // A key of a technique that this room does not have does nothing.
+        if (command.Kind is CommandKind.Toggle or CommandKind.Demo && !PanelState.Available(_room).Has(command.Technique)) return;
         switch (command.Kind)
         {
             case CommandKind.Toggle:
                 _focus = command.Technique;
                 Apply(_techniques.Toggle(command.Technique));
                 break;
-            case CommandKind.AllOnOff: Apply(_techniques == TechniqueSet.All ? TechniqueSet.None : TechniqueSet.All); break;
-            case CommandKind.Demo: (_focus, _demo) = (command.Technique, command.Technique); BuildStage(); break;
+            case CommandKind.AllOnOff: ToggleAll(); break;
+            case CommandKind.Demo: (_focus, _demo, _overview) = (command.Technique, command.Technique, false); BuildStage(); break;
             case CommandKind.StopDemo: _demo = null; BuildStage(); break;
-            case CommandKind.Room: _room = _room == Room.Action ? Room.Match : Room.Action; BuildStage(); break;
+            case CommandKind.Room: ChangeRoom(); break;
             case CommandKind.Split when !InDemo: _split = !_split; BuildStage(); break;
             case CommandKind.Restart: _seed++; BuildStage(); break;
             case CommandKind.Slow: _slow = !_slow; break;
             case CommandKind.Boxes: _boxes = !_boxes; break;
             case CommandKind.Mute when _speakers is not null: _speakers.ToggleMute(); break;
-            case CommandKind.Hear: _hearsWith = !_hearsWith; break;
+            case CommandKind.Hear when _stage.SideHeard is null: _hearsWith = !_hearsWith; break;
             case CommandKind.Theme:
                 Save(_settings with { Theme = _settings.ThemeOrSystem == ThemeName.Dark ? ThemeName.Light : ThemeName.Dark });
                 break;
@@ -146,6 +154,22 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
                 Save(_settings with { Language = _settings.LanguageOrSystem == Language.En ? Language.Pt : Language.En });
                 break;
         }
+    }
+
+    /// <summary>Only touches what is on screen: what was chosen for the other room stays as it was.</summary>
+    private void ToggleAll()
+    {
+        var available = PanelState.Available(_room);
+        Apply(_techniques.HasAll(available) ? _techniques.Minus(available) : _techniques.Plus(available));
+    }
+
+    private void ChangeRoom()
+    {
+        _room = _room == Room.Action ? Room.Match : Room.Action;
+        _overview = false;
+        if (!PanelState.Available(_room).Has(_focus)) _focus = Technique.InputBuffering;
+        if (InDemo) _demo = _focus;
+        BuildStage();
     }
 
     private void Save(Settings settings)
@@ -196,7 +220,7 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
         }
         _stage.Step(_pending, Colors);
         _pending = default;
-        if (_speakers is not null) _stage.PlaySounds(_speakers, _hearsWith);
+        if (_speakers is not null) _stage.PlaySounds(_speakers, _stage.SideHeard ?? _hearsWith);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -205,7 +229,7 @@ public sealed class LabGame : Microsoft.Xna.Framework.Game
         _canvas.Resize(GraphicsDevice.PresentationParameters.BackBufferWidth, GraphicsDevice.PresentationParameters.BackBufferHeight);
         _stage.Draw(_canvas, Panel.Stage, Look, _showCursor && !InDemo ? _cursor : null);
         _panel.Draw(_canvas, Look, new PanelState(_techniques, _room, _split, _slow, _boxes, _speakers?.Muted ?? true, _hearsWith,
-            InDemo, _settings.ThemeOrSystem, _focus, _tuning), _canvas.FromScreen(_controls.MousePosition));
+            _stage.IsSplit && _stage.SideHeard is null, InDemo, _settings.ThemeOrSystem, _focus, _tuning), _canvas.FromScreen(_controls.MousePosition));
         base.Draw(gameTime);
     }
 

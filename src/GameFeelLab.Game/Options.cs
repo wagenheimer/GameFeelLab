@@ -11,7 +11,7 @@ public enum Room { Action, Match }
 /// <summary>
 /// Command line. Without arguments the game opens normally.
 /// <code>
-/// --demo NAME       opens on a demo (a technique name, or "Match")
+/// --demo NAME       opens on a demo: a technique, "Match" (everything on) or "Match.TECHNIQUE"
 /// --capture FOLDER  renders that demo to PNG frames and two WAV files, then quits
 /// --every N         keeps one frame out of N (default 1, which gives 60 fps)
 /// --size WxH        size of the captured frames (default 1920x1080)
@@ -48,9 +48,15 @@ public sealed record Options(
     }
 
     private static Options WithDemo(Options options, string name) =>
-        name.Equals("Match", StringComparison.OrdinalIgnoreCase)
-            ? options with { Room = Room.Match }
-            : options with { Demo = Named<Technique>(name) };
+        name.Equals("Match", StringComparison.OrdinalIgnoreCase) ? options with { Room = Room.Match }
+        : name.StartsWith("Match.", StringComparison.OrdinalIgnoreCase) ? options with { Room = Room.Match, Demo = MatchTechnique(name["Match.".Length..]) }
+        : options with { Demo = Named<Technique>(name) };
+
+    private static Technique MatchTechnique(string name)
+    {
+        var technique = Named<Technique>(name);
+        return MatchBoard.Uses(technique) ? technique : throw new ArgumentException($"{technique} has no demo in the match-3.");
+    }
 
     private static Options WithSize(Options options, string size)
     {

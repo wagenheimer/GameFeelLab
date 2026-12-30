@@ -7,6 +7,11 @@ public sealed partial class World
 {
     private const float Skin = 0.01f;
 
+    /// <summary>A lost press is only called "early" when the landing comes this soon after it (250 ms).</summary>
+    private const int EarlyPressTicks = 15;
+
+    private int _pressClock; // Clock of the tick that used the last jump press
+
     private void StepPlayer(InputFrame input)
     {
         var p = Player;
@@ -26,7 +31,23 @@ public sealed partial class World
         else Run(p, input.Move);
 
         var canJump = p.Grounded || (Has(Technique.CoyoteTime) && p.CoyoteLeft > 0);
-        if (p.JumpBuffer > 0 && canJump) Jump(p);
+        if (input.JumpPressed)
+        {
+            _pressClock = Clock;
+            // The memory of the floor runs with the technique off too; it just is not used.
+            var late = !p.Grounded && p.CoyoteLeft > 0 ? Tuning.CoyoteTicks + 1 - p.CoyoteLeft : 0;
+            if (LastJump is { } press) LastJump = press with { Offset = late };
+        }
+        if (p.JumpBuffer > 0 && canJump)
+        {
+            if (Clock > _pressClock) SettleJump(JumpOutcome.Saved, EarlyBy(Clock - _pressClock - 1));
+            else SettleJump(p.Grounded ? JumpOutcome.Jumped : JumpOutcome.Late);
+            Jump(p);
+        }
+        else if (p.JumpBuffer <= 1 && LastJump is { Outcome: JumpOutcome.Waiting })
+        {
+            SettleJump(JumpOutcome.Missed); // the memory runs out on this tick
+        }
 
         // Letting go early shortens the jump, but only while still rising.
         if (p.Jumping && !input.JumpHeld && p.Velocity.Y < 0f)
@@ -41,6 +62,14 @@ public sealed partial class World
         MoveX(p);
         MoveY(p);
     }
+
+    private void SettleJump(JumpOutcome outcome, int? offset = null)
+    {
+        if (LastJump is { } press) LastJump = press with { Outcome = outcome, Offset = offset ?? press.Offset };
+    }
+
+    /// <summary>Ticks between a press and the landing. Never zero, which would read as "on time".</summary>
+    private static int EarlyBy(int ticks) => -Math.Max(1, ticks);
 
     private void Run(Player p, float move)
     {
@@ -90,7 +119,11 @@ public sealed partial class World
             p.Velocity.Y = 0f;
             p.Grounded = true;
             p.Jumping = false;
-            if (!wasGrounded) Emit(SimEventKind.Land, p.Position, impact);
+            if (wasGrounded) continue;
+            Emit(SimEventKind.Land, p.Position, impact);
+            // Only now is it known how early a lost press was.
+            var ago = Clock - _pressClock;
+            if (LastJump is { Outcome: JumpOutcome.Missed, Offset: 0 } && ago <= EarlyPressTicks) SettleJump(JumpOutcome.Missed, EarlyBy(ago));
         }
     }
 }

@@ -129,4 +129,64 @@ public class DemoTests
             Assert.Equal(first.On, second.On);
         }
     }
+
+    /// <summary>What the screen says about the press must match what happened to it.</summary>
+    [Theory]
+    [InlineData(Technique.CoyoteTime, JumpOutcome.Late, 3)]
+    [InlineData(Technique.InputBuffering, JumpOutcome.Saved, -4)]
+    public void Forgiven_press_is_reported_with_its_timing(Technique technique, JumpOutcome outcome, int offset)
+    {
+        var demo = Demos.Create(technique);
+        List<JumpPress> off = [], on = [];
+        while (!demo.Finished)
+        {
+            demo.Step();
+            if (demo.Off.LastJump is { } a) off.Add(a);
+            if (demo.On.LastJump is { } b) on.Add(b);
+        }
+        Assert.Contains(on, p => p.Outcome == outcome && p.Offset == offset);
+        Assert.Contains(off, p => p.Outcome == JumpOutcome.Missed && p.Offset == offset);
+        Assert.DoesNotContain(on, p => p.Outcome == JumpOutcome.Missed);
+    }
+
+    [Fact]
+    public void Hit_enemy_slides_back_after_the_freeze()
+    {
+        var level = new LevelBuilder().Enemy(150f, EnemyKind.Grunt, 20f, 700f).Ground(760f).Finish(720f);
+        var world = new World(level, TechniqueSet.Only(Technique.HitStop));
+        var bot = new Bot();
+        while (!world.Events.Any(e => e.Kind == SimEventKind.Hit)) world.Step(bot.Decide(world));
+        var enemy = world.Enemies[0];
+        var start = enemy.Position.X;
+        while (world.FreezeLeft > 0) { Assert.Equal(start, enemy.Position.X); world.Step(default); }
+        world.Step(default);
+        var afterOne = enemy.Position.X - start;
+        for (var i = 0; i < 12; i++) world.Step(default);
+        Assert.InRange(afterOne, 1f, 15f); // a slide, not a jump to the end
+        Assert.InRange(enemy.Position.X - start, 20f, 25f);
+    }
+
+    [Fact]
+    public void Press_during_a_freeze_is_recorded_when_it_happens()
+    {
+        var level = new LevelBuilder().Enemy(150f, EnemyKind.Grunt, 20f, 700f).Ground(760f).Finish(720f);
+        var world = new World(level, TechniqueSet.Only(Technique.HitStop));
+        var bot = new Bot();
+        while (world.FreezeLeft == 0) world.Step(bot.Decide(world));
+        world.Step(new InputFrame(0f, true, true));
+        var pressed = world.Tick;
+        Assert.Equal((pressed, JumpOutcome.Waiting), (world.LastJump!.Value.Tick, world.LastJump.Value.Outcome));
+        while (world.LastJump.Value.Outcome == JumpOutcome.Waiting) world.Step(new InputFrame(0f, true));
+        Assert.Equal((pressed, JumpOutcome.Jumped), (world.LastJump.Value.Tick, world.LastJump.Value.Outcome));
+    }
+
+    [Fact]
+    public void Press_saved_in_the_air_is_not_left_waiting_after_a_win()
+    {
+        var world = new World(new LevelBuilder().Ground(400f).Finish(300f), TechniqueSet.Only(Technique.InputBuffering));
+        // Keeps pressing in the air, so there is always a saved press when the finish line goes by.
+        while (world.State != WorldState.Won) world.Step(new InputFrame(1f, true, world.Tick % 2 == 0));
+        Assert.False(world.Player.Grounded);
+        Assert.Equal(JumpOutcome.Missed, world.LastJump!.Value.Outcome);
+    }
 }

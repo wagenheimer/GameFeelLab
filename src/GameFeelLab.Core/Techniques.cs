@@ -30,6 +30,13 @@ public readonly record struct TechniqueSet(int Bits)
 
     public TechniqueSet Toggle(Technique technique) => new(Bits ^ (1 << (int)technique));
 
+    /// <summary>True when every technique of the other set is on here too.</summary>
+    public bool HasAll(TechniqueSet others) => (Bits & others.Bits) == others.Bits;
+
+    public TechniqueSet Plus(TechniqueSet others) => new(Bits | others.Bits);
+
+    public TechniqueSet Minus(TechniqueSet others) => new(Bits & ~others.Bits);
+
     /// <summary>These three change the level itself, so switching them needs a new level.</summary>
     public static bool ChangesLevel(Technique technique) =>
         technique is Technique.RiskReward or Technique.TeachTestTwist or Technique.TensionRelease;

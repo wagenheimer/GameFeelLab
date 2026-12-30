@@ -16,6 +16,7 @@
     <ProjectReference Include="..\GameFeelLab.Core\GameFeelLab.Core.csproj" />
     <!-- Embedded, so the game never depends on the folder it is started from. -->
     <EmbeddedResource Include="Assets\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\Sounds\*.wav" LogicalName="%(Filename)%(Extension)" />
     <!-- The font licence travels with every copy of the game. -->
     <Content Include="Assets\OFL-Inter.txt" Link="OFL-Inter.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

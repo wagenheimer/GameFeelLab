@@ -1,4 +1,6 @@
 Game Feel Lab uses the libraries below. The Inter typeface is covered by OFL-Inter.txt.
+The sounds are built from recordings by Kenney (https://kenney.nl), released under Creative Commons Zero (CC0):
+the packs Impact Sounds, Interface Sounds, RPG Audio and Music Jingles.
 StbImageSharp and StbTrueTypeSharp are in the public domain (Unlicense).
 
 ==============================================================================

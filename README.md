@@ -32,7 +32,7 @@ cd GameFeelLab
 dotnet run --project src/GameFeelLab.Game
 ```
 
-There is no content pipeline and no asset to download. The drawings and sounds are made in code.
+There is no content pipeline and nothing else to download. The drawings are made in code, and the sounds come with the source.
 
 The game has been run on Windows. It uses MonoGame DesktopGL, which also supports Linux and macOS. The Linux build is compiled and its tests run on every push, but nobody has played it there yet. If you do, please [tell me how it went](https://github.com/wagenheimer/GameFeelLab/issues).
 
@@ -40,6 +40,7 @@ The game has been run on Windows. It uses MonoGame DesktopGL, which also support
 
 | Version | Date | Where |
 | --- | --- | --- |
+| 0.2.0 | 2026-12-29 | [GitHub release](https://github.com/wagenheimer/GameFeelLab/releases/tag/v0.2.0), Windows x64 |
 | 0.1.0 | 2026-12-29 | [GitHub release](https://github.com/wagenheimer/GameFeelLab/releases/tag/v0.1.0), Windows x64 |
 
 ## The twelve techniques
@@ -49,8 +50,8 @@ The game has been run on Windows. It uses MonoGame DesktopGL, which also support
 | F1 | **Input Buffering** | A press counts only on its exact tick | A press made early waits for its moment | 100 ms | `World.Player.cs` |
 | F2 | **Coyote Time** | No floor, no jump | The jump still works just after the ledge | 100 ms | `World.Player.cs` |
 | F3 | **Forgiving Hurtbox** | You can be hurt anywhere on the drawing | Only a smaller area inside it can be hurt | 5 px sides, 7 px top | `World.Combat.cs` |
-| F4 | **Hit Stop** | Hits pass through | The game freezes for an instant on contact | 50 ms, 100 ms on a kill | `World.Combat.cs` |
-| F5 | **Layered Impact Sound** | One thin sound | Click and thump, plus debris on a kill, at changing pitches | 2 or 3 layers | `Sound.cs`, `Synth.cs` |
+| F4 | **Hit Stop** | Hits pass through | The game freezes for an instant on contact | 83 ms, 167 ms on a kill | `World.Combat.cs` |
+| F5 | **Layered Impact Sound** | Only the click | The same click, a low thump and, on a kill, debris | 2 or 3 layers | `Sound.cs` |
 | F6 | **Combo Meter** | Every hit is worth the same | Varied hits in a row multiply the score | 2 s, up to x8 | `World.cs` |
 | F7 | **Telegraphed Danger** | The enemy attacks with no warning | Pose, sound and marked area come first | 600 ms | `World.Combat.cs` |
 | F8 | **So Close** | "You lost" | Shows how far you really got | the real number | `ActionView.cs` |
@@ -61,7 +62,9 @@ The game has been run on Windows. It uses MonoGame DesktopGL, which also support
 
 All the numbers live in [`Tuning.cs`](src/GameFeelLab.Core/Tuning.cs). They are starting points, not rules. Change one and play again.
 
-"Without it" means the technique is missing. Nothing is made worse on purpose to win the comparison: both sides get the same art, the same particles and the same physics. Layered Impact Sound is also louder than the plain sound, because layers add up.
+"Without it" means the technique is missing. Nothing is made worse on purpose to win the comparison: both sides get the same art, the same reaction to a hit (flash, push, camera shake) and the same physics. Layered Impact Sound is also louder than the click alone, because layers add up.
+
+Every press of the jump button is shown: a key at the top lights up, and a mark stays where your feet were, saying "50 ms late: accepted" or "67 ms early: ignored". It is there with the techniques on or off, so you can see what the game did with your finger.
 
 ## In motion
 
@@ -72,18 +75,25 @@ All the numbers live in [`Tuning.cs`](src/GameFeelLab.Core/Tuning.cs). They are 
 | ![Combo Meter](docs/images/combo-meter.gif) | ![Instant Retry](docs/images/instant-retry.gif) |
 | **Combo Meter:** the same kind of fight, a different score | **Instant Retry:** one side is already playing again |
 
+![Hit Stop](docs/images/hit-stop.gif)
+
+**Hit Stop:** the same blow, held for an instant on the lower side. The flash, the push and the shake are on both
+
 ### Does it work in a casual game?
 
-![The match-3 room, plain on the left and with the techniques on the right](docs/images/match-3.gif)
+| | |
+| --- | --- |
+| ![Input Buffering in the match-3](docs/images/match-3-buffering.gif) | ![Combo Meter in the match-3](docs/images/match-3-combo.gif) |
+| **Input Buffering:** a move made while the pieces fall is lost on the left and saved on the right | **Combo Meter:** the same chain reaction pays 120 on the left and 300 on the right |
 
-The match-3 room reuses seven of the ideas, adapted. Input Buffering saves the move you make while pieces are still falling. Telegraphed Danger becomes a warning when moves are running out. So Close shows how many pieces were really missing.
+The match-3 room lists only the seven techniques that make sense there, each with its own demo on two equal boards. Telegraphed Danger becomes a warning when moves are running out. So Close shows how many pieces were really missing. Instant Retry shows how long each side kept you waiting.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![Split screen in the light theme, in Portuguese](docs/images/split-screen-light.png) | ![Match-3 room in the dark theme](docs/images/match-3-dark.png) |
-| Split screen, light theme, Portuguese | Match-3 room, dark theme, English |
+| ![Action room, with the mark of a jump pressed too early](docs/images/action-room.png) | ![Match-3 room with its seven techniques](docs/images/match-3-room.png) |
+| Action room: this jump was pressed 67 ms early and ignored | Match-3 room, with only its seven techniques |
 
 ## Controls
 
@@ -103,7 +113,7 @@ The match-3 room reuses seven of the ideas, adapted. Input Buffering saves the m
 | R | Restart. In the match-3 it also deals a new board |
 | Alt+Enter, Esc | Full screen, quit |
 
-A gamepad works too: stick or D-pad to move, A to jump, X to hit. The buttons on screen do the same as the keys.
+A gamepad works too: stick or D-pad to move, A to jump, X to hit. The buttons on screen do the same as the keys. If an old generic gamepad is not found, set the environment variable `SDL_DIRECTINPUT_ENABLED=1` before opening the game.
 
 ## Use a technique in your game
 
@@ -131,6 +141,7 @@ if (jumpBuffer > 0 && (grounded || coyoteLeft > 0))
 src/GameFeelLab.Core    Rules only: worlds, levels, match-3, bots and demos. No MonoGame.
 src/GameFeelLab.Game    Window, drawing, sound, panel and capture.
 tests/                  Tests for the rules. They run the same demos you see on screen.
+tools/                  The script that builds the sounds from the original recordings.
 ```
 
 - **Fixed ticks.** The simulation always advances 60 times per second and depends only on its input. The same presses give the same result, which is what makes an honest split screen possible.
@@ -152,7 +163,7 @@ dotnet run --project src/GameFeelLab.Game -- --demo CoyoteTime --capture capture
 ffmpeg -framerate 60 -i captures/coyote/frame_%05d.png -i captures/coyote/with.wav -pix_fmt yuv420p coyote.mp4
 ```
 
-Other options: `--demo Match`, `--every 3` to keep one frame in three, `--size 1280x720`, `--theme light`, `--lang pt` and `--boxes`. The GIFs above were made this way, with `--every 3`.
+Other options: `--demo Match.ComboMeter` for one technique in the match-3, `--demo Match` for all of them together, `--every 3` to keep one frame in three, `--size 1280x720`, `--theme light`, `--lang pt` and `--boxes`. The GIFs above were made this way, with `--every 3`.
 
 ## Good to know
 
@@ -167,7 +178,9 @@ Issues and pull requests are welcome, above all new techniques with a demo and a
 
 Made by [Cezar Wagenheimer](https://wagenheimer.com), [Green Sauce Games](https://greensaucegames.com).
 
-The idea came from two posts that gathered game design techniques, by [Jessica Daniels](https://x.com/Jessica74087045/status/2137682677822079089) and [Gogna](https://x.com/gognaa/status/2137959034422776174). The code, texts, drawings and sounds here are original.
+The idea came from two posts that gathered game design techniques, by [Jessica Daniels](https://x.com/Jessica74087045/status/2137682677822079089) and [Gogna](https://x.com/gognaa/status/2137959034422776174). The code, texts and drawings here are original.
+
+The sounds are built from recordings by [Kenney](https://kenney.nl), who gives them to the public domain (CC0): the packs Impact Sounds, Interface Sounds, RPG Audio and Music Jingles. [`tools/prepare_sounds.py`](tools/prepare_sounds.py) says what went into each one.
 
 Built with [MonoGame](https://monogame.net) (Ms-PL) and [FontStashSharp](https://github.com/FontStashSharp/FontStashSharp) (Zlib). The [Inter](https://github.com/rsms/inter) typeface is under the [SIL Open Font License](src/GameFeelLab.Game/Assets/OFL-Inter.txt). Every library in the download is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 

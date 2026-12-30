@@ -19,11 +19,24 @@ public sealed class ActionView
     private float _cameraX = float.NaN; // unset until the first drawing says how wide the view is
     private float _width;
     private (Vector2 At, string Text, int Age)? _popup;
+    private readonly List<(Vector2 At, int Clock, bool Heavy)> _impacts = [];
+    private float _shake; // how far the camera is thrown, in world pixels
+
+    // Camera shake after a hit, a finishing blow and being hurt, in world pixels. Each tick keeps this much of it.
+    private const float HitShake = 2.4f, KillShake = 5f, HurtShake = 4f, ShakeKept = 0.84f;
+    private const int ImpactTicks = 8;       // life of the star at the point of contact
+    private const int PressMarkTicks = 85;   // how long the result of a jump press stays on screen
+
+    /// <summary>The last hit, for the display of the sound layers.</summary>
+    public ImpactClock LastImpact { get; private set; } = ImpactClock.Never;
 
     /// <summary>Call after each simulation tick.</summary>
     public void Observe(World world, Palette colors)
     {
         if (world.FreezeLeft == 0) { _particles.Step(); _art.Step(world); }
+        _shake *= ShakeKept;
+        LastImpact = LastImpact.Next();
+        _impacts.RemoveAll(i => world.Clock - i.Clock > ImpactTicks);
         MoveCamera(world); // per tick, not per drawing, so slow motion and skipped frames look the same
         if (_popup is { } popup) _popup = popup.Age > 40 ? null : popup with { Age = popup.Age + 1 };
 
@@ -32,15 +45,29 @@ public sealed class ActionView
             var at = ToXna(e.Position);
             switch (e.Kind)
             {
-                case SimEventKind.Hit: _particles.Burst(at, colors.Warning, 7, 2.6f, 2.2f); break;
-                case SimEventKind.Kill: _particles.Burst(at, colors.Grunt, 18, 3.6f, 3f, 34); break;
+                case SimEventKind.Hit:
+                    Impact(world, at, false);
+                    _particles.Burst(at, colors.Warning, 9, 5f, 2.6f, 18, streak: true);
+                    break;
+                case SimEventKind.Kill:
+                    Impact(world, at, true);
+                    _particles.Burst(at, colors.Warning, 16, 7.5f, 3.4f, 24, streak: true);
+                    _particles.Burst(at, colors.Grunt, 14, 3.8f, 3.4f, 34);
+                    break;
                 case SimEventKind.Coin: _particles.Burst(at, colors.Coin, 6, 1.6f, 1.7f, 20); break;
                 case SimEventKind.Land when e.Value > 200: _particles.Burst(at, colors.GroundTop, 5, 1.2f, 2f, 16); break;
-                case SimEventKind.Hurt or SimEventKind.Death: _particles.Burst(at - new Vector2(0f, 16f), colors.Scarf, 12, 2.8f, 2.4f); break;
-                case SimEventKind.ComboUp: _popup = (at - new Vector2(0f, 48f), $"x{e.Value}", 0); break;
-                case SimEventKind.Respawn: _particles.Clear(); _cameraX = float.NaN; break;
+                case SimEventKind.Hurt or SimEventKind.Death: _particles.Burst(at - new Vector2(0f, 16f), colors.Scarf, 12, 2.8f, 2.4f); _shake = HurtShake; break;
+                case SimEventKind.ComboUp: _popup = (at - new Vector2(0f, 64f), $"x{e.Value}", 0); break;
+                case SimEventKind.Respawn: _particles.Clear(); _impacts.Clear(); _cameraX = float.NaN; break;
             }
         }
+    }
+
+    private void Impact(World world, Vector2 at, bool heavy)
+    {
+        _impacts.Add((at, world.Clock, heavy));
+        _shake = Math.Max(_shake, heavy ? KillShake : HitShake);
+        LastImpact = new ImpactClock(0, heavy);
     }
 
     public void Draw(Canvas canvas, Area area, World world, Look look)
@@ -51,14 +78,18 @@ public sealed class ActionView
         var width = area.W / zoom;
         _width = width;
         if (float.IsNaN(_cameraX)) _cameraX = CameraTarget(world);
-        var camera = new Vector2(_cameraX, -top);
+        // The direction comes from the tick, so the same run always shakes the same way. The score does not move.
+        var shake = new Vector2(MathF.Cos(world.Tick * 2.4f), MathF.Sin(world.Tick * 3.1f)) * _shake;
+        var camera = new Vector2(_cameraX, -top) + shake;
 
         canvas.BeginWorld(area, zoom, camera);
         DrawBackground(canvas, camera, width, top + FloorMargin, c);
         DrawLevel(canvas, world, look, top);
-        foreach (var enemy in world.Enemies) _art.DrawEnemy(canvas, enemy, c);
+        DrawImpacts(canvas, world, c); // behind the enemy, so its white flash is what stands out
+        foreach (var enemy in world.Enemies) _art.DrawEnemy(canvas, world, enemy, c);
         if (world.State != WorldState.Dead || world.StateTick < 3) _art.DrawPlayer(canvas, world, c);
         _particles.Draw(canvas);
+        DrawJumpPress(canvas, world, look);
         if (_popup is { } popup)
             canvas.Text(popup.Text, popup.At.X, popup.At.Y - popup.Age * 0.4f, 15f, c.Highlight, heavy: true, align: 0.5f);
         if (look.Boxes) DrawBoxes(canvas, world, c);
@@ -68,6 +99,55 @@ public sealed class ActionView
         DrawScore(canvas, area, world, look);
         if (world.State != WorldState.Playing) DrawResult(canvas, area, world, look);
         canvas.End();
+    }
+
+    /// <summary>A star at the point of contact, full size at once: that first image is the one a freeze holds.</summary>
+    private void DrawImpacts(Canvas canvas, World world, Palette c)
+    {
+        foreach (var (at, clock, heavy) in _impacts)
+        {
+            var age = (world.Clock - clock) / (float)ImpactTicks;
+            var size = (heavy ? 96f : 66f) * (1f - age);
+            canvas.Draw(Shape.Ring, at, (heavy ? 96f : 60f) * (0.5f + age), c.Warning * (0.8f * (1f - age)));
+            canvas.Draw(Shape.Star, at, size, c.Warning, clock);
+            canvas.Draw(Shape.Star, at, size * 0.6f, c.Coin, clock + 0.6f);
+        }
+    }
+
+    /// <summary>
+    /// Marks where the feet were when the jump button went down and says what the game did with it. A press at the right
+    /// time only gets a ring; the words are for the ones that came early or late.
+    /// </summary>
+    private static void DrawJumpPress(Canvas canvas, World world, Look look)
+    {
+        if (world.LastJump is not { } press) return;
+        var age = world.Tick - press.Tick;
+        // A defeat holds the mark that was on screen when it happened, but does not bring back an older one.
+        var shownAge = world.State == WorldState.Dead ? age - world.StateTick : age;
+        if (shownAge > PressMarkTicks) return;
+
+        var c = look.Colors;
+        var at = ToXna(press.Position);
+        var color = press.Outcome switch { JumpOutcome.Missed => c.Bad, JumpOutcome.Waiting => c.Accent, _ => c.Good };
+        if (age < 14) canvas.Draw(Shape.Ring, at, 14f + age * 3f, color * (1f - age / 14f));
+        if (press.Outcome == JumpOutcome.Jumped) return;
+
+        canvas.Draw(Shape.Triangle, at + new Vector2(0f, -5f), 11f, color, MathF.PI); // points at the spot
+        var text = PressText(press, look.Language);
+        var width = canvas.Measure(text, 10f, heavy: true).X + 12f;
+        var plate = new Area(at.X - width / 2f, at.Y - 62f, width, 16f);
+        canvas.Fill(at.X - 0.6f, plate.Bottom, 1.2f, at.Y - 10f - plate.Bottom, color);
+        canvas.Round(plate, 5f, color);
+        canvas.Text(text, plate.Centre.X, plate.Y + 1.8f, 10f, c.Surface, heavy: true, align: 0.5f);
+    }
+
+    private static string PressText(JumpPress press, Language language)
+    {
+        if (press.Outcome == JumpOutcome.Waiting) return Texts.Get("press.waiting", language);
+        if (press.Offset == 0) return Texts.Get("press.lost", language);
+        var when = press.Offset < 0 ? "early" : "late";
+        var result = press.Outcome == JumpOutcome.Missed ? "lost" : "saved";
+        return string.Format(Texts.Get($"press.{when}.{result}", language), Texts.Milliseconds(Math.Abs(press.Offset)));
     }
 
     /// <summary>Shows only the height this level uses, so the characters are as big as they can be.</summary>
@@ -180,6 +260,10 @@ public sealed class ActionView
             canvas.Disc(area.X + 24f + i * 22f, area.Y + 26f, 8f, i < world.Player.Health ? c.Bad : c.Border);
         canvas.Text($"{Texts.Get("score", look.Language)} {world.Score}", area.X + 100f, area.Y + 15f, 18f, c.Text);
         canvas.Text(string.Format(Texts.Get("attempt", look.Language), world.Attempts), area.X + 250f, area.Y + 15f, 18f, c.TextMuted);
+
+        // The button itself, so every press can be seen, even one the game ignores.
+        var down = world.JumpHeld || world.LastJump is { } press && world.Tick - press.Tick < 8;
+        KeyCap.Draw(canvas, new Area(area.X + 372f, area.Y + 11f, 96f, 28f), Texts.Get("key.jump", look.Language), down, c);
 
         if (!world.Has(Technique.ComboMeter) || world.Multiplier < 2) return;
         var x = area.Right - 130f;

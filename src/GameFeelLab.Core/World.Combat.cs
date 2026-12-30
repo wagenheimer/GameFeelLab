@@ -59,6 +59,7 @@ public sealed partial class World
     private void HitEnemy(Enemy enemy, Player p)
     {
         enemy.Health--;
+        (enemy.HitTick, enemy.HitClock, enemy.HitDirection) = (Tick, Clock, p.Facing);
         var killed = enemy.Health <= 0;
         // Hitting two enemies with one swing is still one move.
         if (_comboSwing != _swingId) RegisterComboHit(p.Move);
@@ -78,8 +79,20 @@ public sealed partial class World
 
         // A brute shrugs off hits; a grunt is pushed back and loses its attack.
         if (enemy.Kind == EnemyKind.Brute) return;
-        enemy.Position.X = Math.Clamp(enemy.Position.X + p.Facing * 12f, enemy.Spawn.MinX, enemy.Spawn.MaxX);
+        enemy.Slide = p.Facing * Tuning.KnockbackDistance;
         SetState(enemy, EnemyState.Stunned);
+    }
+
+    /// <summary>
+    /// Slides a little less each tick instead of jumping to the end, so the eye can follow the push. It starts on
+    /// the tick after the contact, which with Hit Stop is the moment the game moves again.
+    /// </summary>
+    private void SlideBack(Enemy enemy)
+    {
+        if (enemy.Slide == 0f || enemy.HitClock == Clock) return;
+        var step = Math.Abs(enemy.Slide) < 0.5f ? enemy.Slide : enemy.Slide * Tuning.KnockbackShare;
+        enemy.Slide -= step;
+        enemy.Position.X = Math.Clamp(enemy.Position.X + step, enemy.Spawn.MinX, enemy.Spawn.MaxX);
     }
 
     private static void SetState(Enemy enemy, EnemyState state)
@@ -94,6 +107,7 @@ public sealed partial class World
         foreach (var enemy in Enemies)
         {
             enemy.StateTick++;
+            SlideBack(enemy);
             StepEnemy(enemy);
             if (State != WorldState.Playing) return;
         }

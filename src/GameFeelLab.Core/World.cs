@@ -7,6 +7,28 @@ public enum WorldState { Playing, Dead, Won }
 /// <summary>What the defeat screen is doing. Ready means the next press restarts.</summary>
 public enum DefeatPhase { None, Falling, Ready, Loading }
 
+/// <summary>What became of a press of the jump button.</summary>
+public enum JumpOutcome
+{
+    /// <summary>Remembered and not answered yet: still in the air, or held by the freeze of a hit.</summary>
+    Waiting,
+
+    /// <summary>On the floor, at the right time.</summary>
+    Jumped,
+
+    /// <summary>Pressed too early and used on landing, by Input Buffering.</summary>
+    Saved,
+
+    /// <summary>Pressed after leaving the ledge and accepted, by Coyote Time.</summary>
+    Late,
+
+    Missed,
+}
+
+/// <param name="Position">Where the feet were when the button went down.</param>
+/// <param name="Offset">Ticks away from the right moment: negative is early, positive is late, 0 is on time or unknown.</param>
+public readonly record struct JumpPress(Vector2 Position, int Tick, JumpOutcome Outcome, int Offset = 0);
+
 /// <summary>
 /// One complete game. It advances in fixed ticks and depends only on its level, techniques and inputs, so
 /// two worlds fed the same input can be compared side by side and the result is always the same.
@@ -75,6 +97,12 @@ public sealed partial class World
 
     public DefeatPhase Defeat { get; private set; }
 
+    /// <summary>The last press of the jump button and its result. It only informs: no rule reads it.</summary>
+    public JumpPress? LastJump { get; private set; }
+
+    /// <summary>True while the jump button is down, on the tick just run.</summary>
+    public bool JumpHeld { get; private set; }
+
     public bool Has(Technique technique) => Techniques.Has(technique);
 
     public bool IsCoinTaken(int index) => _coinTaken[index];
@@ -105,9 +133,13 @@ public sealed partial class World
         _events.Clear();
         Tick++;
         if (FreezeLeft == 0) Clock++;
+        JumpHeld = input.JumpHeld;
 
         if (State == WorldState.Dead) { StepDefeat(input); return; }
         if (State == WorldState.Won) { StepWon(input); return; }
+
+        // Taken from the button itself, so a press during a freeze is shown when the finger moved.
+        if (input.JumpPressed) LastJump = new JumpPress(Player.Position, Tick, JumpOutcome.Waiting);
 
         // During hit stop nothing moves, but a press is never thrown away: it runs when the freeze ends.
         if (FreezeLeft > 0)
@@ -161,6 +193,7 @@ public sealed partial class World
         State = WorldState.Won;
         StateTick = 0;
         FreezeLeft = 0;
+        if (LastJump is { Outcome: JumpOutcome.Waiting }) SettleJump(JumpOutcome.Missed); // that jump will never happen
         Emit(SimEventKind.Win, Player.Position);
     }
 
@@ -216,6 +249,7 @@ public sealed partial class World
         Defeat = DefeatPhase.Falling;
         _retryRequested = false;
         FreezeLeft = 0;
+        if (LastJump is { Outcome: JumpOutcome.Waiting }) SettleJump(JumpOutcome.Missed);
         EndCombo();
         Emit(SimEventKind.Death, Player.Position);
     }
@@ -268,6 +302,7 @@ public sealed partial class World
         };
         EndCombo();
         _latched = default;
+        LastJump = null;
         FreezeLeft = 0;
         State = WorldState.Playing;
         Defeat = DefeatPhase.None;

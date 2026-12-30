@@ -46,7 +46,14 @@ public sealed class Enemy(EnemySpawn spawn)
     /// <summary>True while a warning is on screen. Without the technique it never is.</summary>
     public bool ShowsCue;
 
+    /// <summary>World.Tick and World.Clock of the last hit taken, for the drawing. -1 when never hit.</summary>
+    public int HitTick = -1, HitClock = -1;
+
+    /// <summary>Where the last hit pushed it: 1 is right, -1 is left.</summary>
+    public int HitDirection = 1;
+
     internal int LastSwingHit = -1;
+    internal float Slide; // knockback still to be covered, in pixels
 
     public bool Alive => State != EnemyState.Dead;
     public float Width => Kind == EnemyKind.Brute ? 34f : 24f;

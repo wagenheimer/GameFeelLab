@@ -13,8 +13,8 @@ public interface ISoundOutput
 }
 
 /// <summary>
-/// Turns what happened in a room into sounds. Layered Impact Sound lives here: the same hit is one thin
-/// sound without it, and layers with a slightly different pitch each time with it. Big hits get a third layer.
+/// Turns what happened in a room into sounds. Layered Impact Sound lives here: without it a hit is only the click;
+/// with it the very same click gets a low thump and, on big hits, debris. Nothing else changes between the two.
 /// </summary>
 public static class SoundCues
 {
@@ -65,21 +65,37 @@ public static class SoundCues
         }
     }
 
+    /// <summary>The sound test that opens the layered sound demo: each layer alone, then all of them, twice.</summary>
+    public static void PlayAudition(int tick, ISoundOutput output)
+    {
+        output.SetMusic(0f, 0f);
+        if (tick == Audition.Click) output.Play(Sfx.Click);
+        if (tick == Audition.Thump) output.Play(Sfx.Thump);
+        if (tick == Audition.Debris) output.Play(Sfx.Debris);
+        if (tick is Audition.Together or Audition.Again) Impact(output, layered: true, heavy: true, number: 1);
+    }
+
     private static void Impact(ISoundOutput output, bool layered, bool heavy, int number)
     {
-        if (!layered) { output.Play(Sfx.ThinHit); return; }
         // Goes through five pitches: never the same twice in a row, always the same in a replay.
         var vary = (number * 2 % 5 - 2) * 0.05f;
         output.Play(Sfx.Click, 1f, vary);
+        if (!layered) return;
         output.Play(Sfx.Thump, heavy ? 1f : 0.7f, heavy ? vary - 0.2f : vary);
         if (heavy) output.Play(Sfx.Debris, 1f, vary);
     }
 }
 
+/// <summary>When each part of the sound test plays, in ticks.</summary>
+public static class Audition
+{
+    public const int Click = 30, Thump = 80, Debris = 130, Together = 195, Again = 245, End = 300;
+}
+
 /// <summary>Plays through the speakers. A computer without an audio device simply stays silent.</summary>
 public sealed class Speakers : ISoundOutput, IDisposable
 {
-    private const float PadVolume = 0.5f, DrumVolume = 0.55f;
+    internal const float PadVolume = 0.5f, DrumVolume = 0.45f; // the recorder below uses the same
 
     private readonly Dictionary<Sfx, SoundEffect> _clips = [];
     private readonly List<SoundEffect> _loops = [];
@@ -90,9 +106,9 @@ public sealed class Speakers : ISoundOutput, IDisposable
     {
         try
         {
-            foreach (var sfx in Enum.GetValues<Sfx>()) _clips[sfx] = Effect(Synth.Create(sfx));
-            _pad = Loop(Synth.CreatePad());
-            _drums = Loop(Synth.CreateDrums());
+            foreach (var sfx in Enum.GetValues<Sfx>()) _clips[sfx] = Effect(Clips.Create(sfx));
+            _pad = Loop(Clips.CreatePad());
+            _drums = Loop(Clips.CreateDrums());
         }
         catch (NoAudioHardwareException error)
         {
@@ -129,7 +145,7 @@ public sealed class Speakers : ISoundOutput, IDisposable
         return instance;
     }
 
-    private static SoundEffect Effect(float[] samples) => new(Pcm.ToBytes(samples), Synth.Rate, AudioChannels.Mono);
+    private static SoundEffect Effect(float[] samples) => new(Pcm.ToBytes(samples), Clips.Rate, AudioChannels.Mono);
 
     public void Dispose()
     {
@@ -142,11 +158,11 @@ public sealed class Speakers : ISoundOutput, IDisposable
 /// <summary>Mixes into memory at the pace of the simulation, for videos that match the image exactly.</summary>
 public sealed class Recorder : ISoundOutput
 {
-    private const int TickSamples = Synth.Rate / 60;
+    private const int TickSamples = Clips.Rate / 60;
 
     private readonly List<float> _mix = [];
-    private readonly Dictionary<Sfx, float[]> _clips = Enum.GetValues<Sfx>().ToDictionary(sfx => sfx, Synth.Create);
-    private readonly float[] _pad = Synth.CreatePad(), _drums = Synth.CreateDrums();
+    private readonly Dictionary<Sfx, float[]> _clips = Enum.GetValues<Sfx>().ToDictionary(sfx => sfx, Clips.Create);
+    private readonly float[] _pad = Clips.CreatePad(), _drums = Clips.CreateDrums();
     private int _position;
     private float _padLevel, _drumLevel;
 
@@ -165,7 +181,7 @@ public sealed class Recorder : ISoundOutput
         for (var i = 0; i < TickSamples; i++)
         {
             var at = (_position + i) % _pad.Length;
-            AddAt(_position + i, _pad[at] * _padLevel * 0.5f + _drums[at] * _drumLevel * 0.55f);
+            AddAt(_position + i, _pad[at] * _padLevel * Speakers.PadVolume + _drums[at] * _drumLevel * Speakers.DrumVolume);
         }
         _position += TickSamples;
     }
@@ -176,7 +192,7 @@ public sealed class Recorder : ISoundOutput
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write("RIFF"u8); writer.Write(36 + data.Length); writer.Write("WAVEfmt "u8);
         writer.Write(16); writer.Write((short)1); writer.Write((short)1);          // PCM, mono
-        writer.Write(Synth.Rate); writer.Write(Synth.Rate * 2); writer.Write((short)2); writer.Write((short)16);
+        writer.Write(Clips.Rate); writer.Write(Clips.Rate * 2); writer.Write((short)2); writer.Write((short)16);
         writer.Write("data"u8); writer.Write(data.Length); writer.Write(data);
     }
 

@@ -113,8 +113,8 @@ public sealed class Canvas : IDisposable
 
     public void Disc(float x, float y, float radius, Color color) => Draw(Shape.Disc, new Vector2(x, y), radius * 2f, color);
 
-    public void Oval(float x, float y, float w, float h, Color color) =>
-        _batch.Draw(_shapes[(int)Shape.Disc], new Vector2(x, y), null, color, 0f, new Vector2(ShapeSize / 2f),
+    public void Oval(float x, float y, float w, float h, Color color, float rotation = 0f) =>
+        _batch.Draw(_shapes[(int)Shape.Disc], new Vector2(x, y), null, color, rotation, new Vector2(ShapeSize / 2f),
             new Vector2(w, h) / ShapeSize, SpriteEffects.None, 0f);
 
     /// <summary>Rounded rectangle: the four quarters of a disc plus three bars. Use opaque colours.</summary>

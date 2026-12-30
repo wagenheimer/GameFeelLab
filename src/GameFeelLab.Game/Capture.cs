@@ -19,8 +19,9 @@ public static class Capture
         for (var tick = 0; !stage.Finished; tick++)
         {
             stage.Step(default, look.Colors);
-            stage.PlaySounds(with, true);
-            stage.PlaySounds(without, false);
+            // The layered sound demo says on screen which side is being heard, so both files follow it.
+            stage.PlaySounds(with, stage.SideHeard ?? true);
+            stage.PlaySounds(without, stage.SideHeard ?? false);
             with.Advance();
             without.Advance();
             if (tick % options.Every != 0) continue;

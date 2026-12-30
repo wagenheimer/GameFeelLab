@@ -44,6 +44,7 @@ public sealed class CharacterArt
         if (p.Invulnerable > 0 && p.Invulnerable / 4 % 2 == 0) return; // blinks after being hurt
 
         float x = p.Position.X, y = p.Position.Y + _squash * 1.5f, f = p.Facing;
+        if (p.SwingTick is >= 1 and <= 7) x += f * 3f; // puts the body into the blow
         for (var i = 1; i < ScarfPoints; i++) canvas.Line(_scarf[i - 1], _scarf[i], 5.5f - i * 0.4f, c.Scarf);
 
         // Legs: walking on the floor, tucked in the air.
@@ -66,28 +67,46 @@ public sealed class CharacterArt
         DrawSwing(canvas, p, x, y, f, c);
     }
 
-    /// <summary>A stick that sweeps from behind the head to the floor in front.</summary>
+    // Angle of the stick on each tick of the swing. It is level on tick 2, the first one that can hit, so a freeze
+    // on contact shows the stick inside the enemy and not still in the air.
+    private static readonly float[] SwingAngles = [-2.3f, -1.4f, -0.1f, 0.25f, 0.5f, 0.6f, 0.65f];
+    private const float StickLength = 38f;
+    private const int TrailTicks = 9;  // the trail is gone after this tick
+    private const int TrailSteps = 14;
+
+    /// <summary>A stick that sweeps from behind the head to the floor in front, with a wide trail.</summary>
     private static void DrawSwing(Canvas canvas, Player p, float x, float y, float f, Palette c)
     {
-        var hand = new Vector2(x + f * 5f, y - 12f);
-        if (p.SwingTick < 0) { canvas.Line(hand, hand + new Vector2(-f * 5f, 11f), 3f, c.Steel); return; }
+        var hand = new Vector2(x + f * 6f, y - 13f);
+        if (p.SwingTick < 0) { canvas.Line(hand, hand + new Vector2(-f * 5f, 11f), 3.5f, c.Steel); return; }
 
-        var sweep = Math.Clamp(p.SwingTick / 6f, 0f, 1f);
-        for (var i = 5; i >= 0; i--) // older positions first, fading
+        Vector2 Tip(float angle) => hand + new Vector2(MathF.Cos(angle) * f, MathF.Sin(angle)) * StickLength;
+        var now = SwingAngles[Math.Min(p.SwingTick, SwingAngles.Length - 1)];
+        var strength = 1f - p.SwingTick / (float)TrailTicks;
+        for (var i = 0; i < TrailSteps && strength > 0f; i++)
         {
-            var part = Math.Max(0f, sweep - i * 0.09f);
-            var angle = MathHelper.Lerp(-2.1f, 0.6f, part);
-            var tip = hand + new Vector2(MathF.Cos(angle) * f, MathF.Sin(angle)) * 33f;
-            if (i == 0) canvas.Line(hand, tip, 4f, c.Steel);
-            else if (p.SwingTick <= 8) canvas.Line(hand + (tip - hand) * 0.45f, tip, 5f, c.Warning * (0.5f - i * 0.08f));
+            var part = i / (float)TrailSteps; // 0 is where the swing began
+            var tip = Tip(MathHelper.Lerp(SwingAngles[0], now, part));
+            canvas.Line(hand + (tip - hand) * (0.75f - part * 0.35f), tip, 7f, c.Warning * (part * 0.55f * strength));
         }
+        canvas.Line(hand, Tip(now), 5f, c.Steel);
+        canvas.Disc(Tip(now).X, Tip(now).Y, 3.6f, c.White);
     }
 
-    public void DrawEnemy(Canvas canvas, Enemy enemy, Palette c)
+    // Reaction of an enemy to a hit. All of it is the same with every technique on or off, except for the shiver,
+    // which only exists during the freeze of Hit Stop. In ticks and pixels.
+    private const int FlashTicks = 4, SquashTicks = 8, FallTicks = 50;
+    private const float BruteLean = 9f, Shiver = 2.4f;
+
+    public void DrawEnemy(Canvas canvas, World world, Enemy enemy, Palette c)
     {
-        if (!enemy.Alive) return;
+        // Counted on the clock that stops, so the blow is held in full for as long as the freeze lasts.
+        var sinceHit = enemy.HitClock < 0 ? int.MaxValue : world.Clock - enemy.HitClock;
+        if (!enemy.Alive && sinceHit > FallTicks) return;
+
         float w = enemy.Width, h = enemy.Height, x = enemy.Position.X, y = enemy.Position.Y, f = enemy.Facing;
         var body = enemy.Kind == EnemyKind.Brute ? c.Brute : c.Grunt;
+        if (!enemy.Alive && sinceHit > 0) { DrawFall(canvas, enemy, sinceHit, sinceHit < FlashTicks ? c.White : body, c); return; }
 
         if (enemy.ShowsCue)
         {
@@ -99,13 +118,32 @@ public sealed class CharacterArt
             x -= f * 4f; // leans back before the blow
             if (enemy.StateTick / 5 % 2 == 0) body = c.Warning;
         }
-        if (enemy.State == EnemyState.Stunned && enemy.StateTick < 6) body = c.White;
+
+        if (sinceHit < SquashTicks)
+        {
+            var push = 1f - sinceHit / (float)SquashTicks;
+            // Flattened against the stick: thinner and taller, leaning away. The brute holds its ground, so it leans more.
+            w *= 1f - 0.3f * push;
+            h *= 1f + 0.16f * push;
+            x += enemy.HitDirection * push * (enemy.Kind == EnemyKind.Brute ? BruteLean : 4f);
+            if (world.FreezeLeft > 0 && sinceHit == 0) x += world.Tick % 2 == 0 ? Shiver : -Shiver;
+            if (sinceHit < FlashTicks) body = c.White;
+        }
 
         canvas.Round(new Area(x - w / 2f, y - h, w, h), w * 0.42f, body);
-        canvas.Oval(x + f * w * 0.12f, y - h * 0.62f, 6.5f, 8.5f, c.White);
-        canvas.Oval(x + f * w * 0.38f, y - h * 0.62f, 6.5f, 8.5f, c.White);
-        canvas.Oval(x + f * w * 0.16f, y - h * 0.6f, 3f, 4.5f, c.Ink);
-        canvas.Oval(x + f * w * 0.42f, y - h * 0.6f, 3f, 4.5f, c.Ink);
+        if (sinceHit < SquashTicks)
+        {
+            // Eyes shut tight.
+            Cross(canvas, new Vector2(x + f * w * 0.1f, y - h * 0.62f), 3.2f, 0f, c.Ink);
+            Cross(canvas, new Vector2(x + f * w * 0.4f, y - h * 0.62f), 3.2f, 0f, c.Ink);
+        }
+        else
+        {
+            canvas.Oval(x + f * w * 0.12f, y - h * 0.62f, 6.5f, 8.5f, c.White);
+            canvas.Oval(x + f * w * 0.38f, y - h * 0.62f, 6.5f, 8.5f, c.White);
+            canvas.Oval(x + f * w * 0.16f, y - h * 0.6f, 3f, 4.5f, c.Ink);
+            canvas.Oval(x + f * w * 0.42f, y - h * 0.6f, 3f, 4.5f, c.Ink);
+        }
 
         // Club: raised only when the warning is on, down on the floor during the blow.
         var hand = new Vector2(x + f * w * 0.35f, y - h * 0.32f);
@@ -113,5 +151,29 @@ public sealed class CharacterArt
         var tip = hand + new Vector2(MathF.Cos(angle) * f, MathF.Sin(angle)) * (enemy.Reach * 0.85f);
         canvas.Line(hand, tip, 5f, c.Boots);
         canvas.Disc(tip.X, tip.Y, 5f, c.Boots);
+    }
+
+    /// <summary>A defeated enemy is thrown away spinning. It is only a drawing: for the rules it is already gone.</summary>
+    private static void DrawFall(Canvas canvas, Enemy enemy, int age, Color body, Palette c)
+    {
+        var heavy = enemy.Kind == EnemyKind.Brute ? 0.7f : 1f; // the big one flies less
+        var turn = enemy.HitDirection * age * 0.2f * heavy;
+        var centre = new Vector2(
+            enemy.Position.X + enemy.HitDirection * 3.4f * heavy * age,
+            enemy.Position.Y - enemy.Height / 2f - 4.6f * heavy * age + 0.17f * age * age);
+        canvas.Oval(centre.X, centre.Y, enemy.Width * 1.08f, enemy.Height * 1.08f, body, turn);
+        var up = new Vector2(MathF.Sin(turn), -MathF.Cos(turn));
+        var side = new Vector2(MathF.Cos(turn), MathF.Sin(turn));
+        foreach (var eye in new[] { -0.2f, 0.2f })
+            Cross(canvas, centre + up * enemy.Height * 0.14f + side * enemy.Width * eye, 3.4f, turn, c.Ink);
+    }
+
+    private static void Cross(Canvas canvas, Vector2 at, float size, float turn, Color color)
+    {
+        foreach (var angle in new[] { turn + MathHelper.PiOver4, turn - MathHelper.PiOver4 })
+        {
+            var arm = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * size;
+            canvas.Line(at - arm, at + arm, 1.8f, color);
+        }
     }
 }
