@@ -51,7 +51,7 @@ public static class MatchDemos
     {
         Technique.InputBuffering => Buffer(),
         Technique.HitStop => new MatchDemo(technique, new MatchPosition(5), 480, PlayBest),
-        Technique.LayeredSound => new MatchDemo(technique, new MatchPosition(5), 480, PlayBest),
+        Technique.LayeredSound => new MatchDemo(technique, new MatchPosition(5), 300, PlayBest),
         Technique.ComboMeter => Combo(),
         // One move before the warning, so it is seen turning on.
         Technique.Telegraph => new MatchDemo(technique, new MatchPosition(5, Moves: 4), 420, PlayBest),

@@ -93,7 +93,7 @@ The match-3 room lists only the seven techniques that make sense there, each wit
 | | |
 | --- | --- |
 | ![Action room, with the mark of a jump pressed too early](docs/images/action-room.png) | ![Match-3 room with its seven techniques](docs/images/match-3-room.png) |
-| Action room: this jump was pressed 67 ms early and ignored | Match-3 room, with only its seven techniques |
+| Action room, in Portuguese: this jump was pressed 67 ms early and ignored | Match-3 room, in Portuguese, with only its seven techniques |
 
 ## Controls
 
@@ -156,7 +156,7 @@ dotnet run --project tests/GameFeelLab.Core.Tests
 
 ### Record a demo
 
-Any demo can be rendered to image files and one sound file per side. It does not depend on the speed of your computer.
+Any demo can be rendered to image files and one sound file per side. It does not depend on the speed of your computer. In the Layered Impact Sound demos both files are the same, because the demo itself plays one side after the other.
 
 ```bash
 dotnet run --project src/GameFeelLab.Game -- --demo CoyoteTime --capture captures/coyote
